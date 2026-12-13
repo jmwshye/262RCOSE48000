@@ -51,7 +51,9 @@ class MainActivity:ComponentActivity(){
  private val cameraPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(granted&&captures.scope==controller.captureScope)launchCamera()else{captures.cancel();controller.feedback="현장 사진을 찍으려면 카메라 권한을 허용해 주세요."}}
  // 확인 요청 화면은 마이크 권한이 없으면 말을 듣지 않는다. 위급할 때 권한 창이 뜨지 않게 감시를 켤 때 미리 묻는다.
  private val microphonePermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(!granted)controller.feedback="마이크를 허용하지 않으면 확인 요청에 말로 답할 수 없어요. 화면의 버튼으로 답해 주세요."}
- private val locationPermission=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->if(result.values.any{it})getLocation()else useLocation(null)}
+ private val locationPermission=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->if(result[Manifest.permission.ACCESS_FINE_LOCATION]==true||result[Manifest.permission.ACCESS_COARSE_LOCATION]==true)getLocation()else useLocation(null)}
+ // 설정을 이미 마친 사용자(업데이트)는 블루투스 권한을 받은 적이 없다. 출근할 때 한 번 묻는다. 긴급 중에는 묻지 않는다.
+ private val blePermission=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){}
  override fun onSaveInstanceState(outState:Bundle) {
   super.onSaveInstanceState(outState)
   outState.putString("locationPurpose",locationRequest?.purpose?.name)
@@ -158,10 +160,11 @@ class MainActivity:ComponentActivity(){
   if(locationRequest!=null){controller.feedback="위치 확인 중이에요.";return}
   locationRequest=LocationRequest(purpose,controller.captureScope)
   if(purpose==LocationPurpose.CHECK_IN)controller.beginCheckIn()
+  val ble=if(purpose==LocationPurpose.CHECK_IN&&Build.VERSION.SDK_INT>=31&&!bleGranted(this))arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_ADVERTISE) else emptyArray()
   if(ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED &&
      ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)
-      locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
-  else getLocation()
+      locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION)+ble)
+  else{if(ble.isNotEmpty())blePermission.launch(ble);getLocation()}
  }
  private fun useLocation(location:Location?){
   val purpose=locationRequest?.forScope(controller.captureScope)
