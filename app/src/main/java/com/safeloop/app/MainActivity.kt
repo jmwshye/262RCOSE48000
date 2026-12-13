@@ -137,6 +137,8 @@ class MainActivity:ComponentActivity(){
  private fun requestSetupPermissions(){
   val permissions=mutableListOf(Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)
   if(Build.VERSION.SDK_INT>=33)permissions+=Manifest.permission.POST_NOTIFICATIONS
+  // 건물 안 거리용 블루투스. 긴급 중에 권한 창을 띄우지 않도록 처음 설정 때 함께 받는다.
+  if(Build.VERSION.SDK_INT>=31)permissions+=listOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_ADVERTISE)
   setupScope=controller.captureScope;setupPermissions.launch(permissions.toTypedArray())
  }
  private fun capture(guide:String, subject:String) {

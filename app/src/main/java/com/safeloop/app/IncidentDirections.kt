@@ -222,6 +222,10 @@ private fun EnRouteBody(m: EnRouteModel, sound: (@Composable (Float, Float) -> U
     val avail = (screenH - 220).coerceAtLeast(360)
     // 블루투스 신호가 가까이 잡히면 같은 건물 안으로 보고 단면을 펼친다. 건물 안에서는 GPS보다 이 신호가 거리를 더 잘 알려 준다.
     val bleText = m.ble?.let { BleRange.rangeText(it) }
+    // GPS 보완(12/13): 두 폰 GPS 오차의 합보다 블루투스 범위가 좁으면 거리는 블루투스로, GPS로 낸 방향은 숨긴다(실내에서 틀리기 쉬움).
+    val gpsErr = m.myAccuracyM?.let { it + (m.targetAccuracyM ?: 0.0) }
+    val bleLeads = BleRange.preferOverGps(m.ble, gpsErr)
+    val showDirection = directionOk && !bleLeads
     val open = gateOpen || bleText != null
     val panelText = (if (open) 78f else 58f) * fontScale
     val mapTarget = when {
@@ -233,21 +237,21 @@ private fun EnRouteBody(m: EnRouteModel, sound: (@Composable (Float, Float) -> U
     val mapH by animateDpAsState(mapTarget.dp, tween(if (reduceMotion()) 0 else Motion.SHEET), label = "mapH")
 
     val distanceLabel = when {
-        bleText != null -> bleText
+        bleText != null && (bleLeads || !distanceOk) -> bleText
         m.waiting != null -> null
         distanceOk -> Direction.distanceText(meters!!)
         else -> null
     }
     val directionLabel = when {
         m.waiting != null || meters == null -> null
-        !directionOk -> null
+        !showDirection -> null
         rel != null -> Direction.turnText(rel)
         else -> "나침반 없음 · 위쪽이 북쪽"
     }
     TopView(
-        f, plan, targetZone?.id, targetPt, m.targetAccuracyM, mePt, m.myAccuracyM, if (directionOk) m.heading else null, trail, directionOk,
+        f, plan, targetZone?.id, targetPt, m.targetAccuracyM, mePt, m.myAccuracyM, if (showDirection) m.heading else null, trail, showDirection,
         height = mapH, distance = distanceLabel,
-        notice = if (bleText != null && !distanceOk) "GPS 오차가 커서 블루투스 신호로 거리를 보여요" else m.waiting ?: if (!distanceOk && meters != null) "오차가 커서 거리·방향을 숨겼어요" else null,
+        notice = if (BleRange.nearArrival(m.ble)) "아주 가까워요. 도착했으면 아래 '도착했어요'를 눌러 주세요" else if (bleText != null && !distanceOk) "GPS 오차가 커서 블루투스 신호로 거리를 보여요" else m.waiting ?: if (!distanceOk && meters != null) "오차가 커서 거리·방향을 숨겼어요" else null,
         direction = directionLabel, ahead = rel != null && Direction.ahead(rel), virtual = m.virtual, ble = m.ble,
     )
     if (targetZone != null) SidePanel(targetZone, open, m, sectionH.dp)
@@ -375,22 +379,24 @@ private fun TopView(
                         SLPill("시스템이 추정", amber = true, estimate = true, small = true)
                     }
                     if (virtual) SLPill("체험 · 가상", neutral = true, small = true)
+                    if (notice != null) Text(notice, Modifier.background(PaleAmber.copy(alpha = .95f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 13.sp, lineHeight = 18.sp, color = WarnInk)
+                }
+                Column(Modifier.align(Alignment.BottomStart).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (ble != null) Row(
                         Modifier.background(Color.White.copy(alpha = .92f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp)
                             .semantics { contentDescription = "블루투스 신호 ${ble.bars}칸. ${BleRange.trendText(ble)}. 시스템 추정" },
                         verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         for (i in 1..4) Box(Modifier.width(4.dp).height((4 + i * 3).dp).background(if (i <= ble.bars) Sky else Line))
-                        Text(" 블루투스 · ${BleRange.trendText(ble)}", fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        Text(" 블루투스 · ${BleRange.trendText(ble)}", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
                     }
-                    if (notice != null) Text(notice, Modifier.background(PaleAmber.copy(alpha = .95f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 13.sp, lineHeight = 18.sp, color = WarnInk)
+                    if (direction != null) Text(
+                        direction,
+                        Modifier.background(if (ahead) Brand else Color.White.copy(alpha = .92f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (ahead) Color.White else Ink,
+                    )
                 }
-                if (direction != null) Text(
-                    direction,
-                    Modifier.align(Alignment.BottomStart).padding(6.dp).background(if (ahead) Brand else Color.White.copy(alpha = .92f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (ahead) Color.White else Ink,
-                )
                 Row(Modifier.align(Alignment.BottomEnd).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(with(density) { (step * px).toDp() }).height(2.dp).background(Muted))
                     Text(" ${Direction.lengthText(step)}", fontSize = 12.sp, color = Muted)

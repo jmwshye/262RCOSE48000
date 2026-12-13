@@ -24,15 +24,30 @@ object BleRange {
 
     enum class Trend { CLOSER, FARTHER, STEADY }
 
-    data class Estimate(val rssi: Double, val trend: Trend) {
-        val fromM get() = distanceM(rssi + SPREAD_DB)
-        val toM get() = distanceM(rssi - SPREAD_DB)
+    /** 이 거리 안이면 도착이 가깝다고 보고 '도착했어요'를 강조한다(기록은 사람이 누른다). */
+    const val ARRIVE_M = 3.0
+
+    /** 높게 보내도록 정한 폰이 흔히 싣는 송신 세기(dBm). RSSI_AT_1M은 이 세기 기준의 가정값이다. */
+    const val TX_REF = 1
+
+    /** 보내는 폰이 실은 송신 세기만큼 1m 세기를 옮긴다(폰마다 송신 세기가 달라서). 없거나 이상한 값이면 가정값. */
+    fun oneMeter(txPower: Int?): Double = txPower?.takeIf { it in -30..20 }?.let { RSSI_AT_1M + (it - TX_REF).coerceIn(-10, 10) } ?: RSSI_AT_1M
+
+    /** GPS 오차보다 블루투스 범위가 좁으면 거리는 블루투스로 쓰고, GPS로 낸 방향은 믿지 않는다. */
+    fun preferOverGps(e: Estimate?, gpsAccuracyM: Double?): Boolean =
+        e != null && !e.weak && (gpsAccuracyM == null || e.toM < gpsAccuracyM)
+
+    fun nearArrival(e: Estimate?): Boolean = e != null && !e.weak && e.toM <= ARRIVE_M
+
+    data class Estimate(val rssi: Double, val trend: Trend, val oneMeterRssi: Double = RSSI_AT_1M) {
+        val fromM get() = distanceM(rssi + SPREAD_DB, oneMeterRssi)
+        val toM get() = distanceM(rssi - SPREAD_DB, oneMeterRssi)
         val weak get() = toM > FAR_M
         /** 신호 막대 1~4칸 */
         val bars get() = when { rssi >= -70 -> 4; rssi >= -80 -> 3; rssi >= -90 -> 2; else -> 1 }
     }
 
-    fun distanceM(rssi: Double): Double = 10.0.pow((RSSI_AT_1M - rssi) / (10 * PATH_LOSS))
+    fun distanceM(rssi: Double, oneMeterRssi: Double = RSSI_AT_1M): Double = 10.0.pow((oneMeterRssi - rssi) / (10 * PATH_LOSS))
 
     /** 예: "약 3~8m 안", "2m 안". 약하면 null(거리로 쓰지 않는다). */
     fun rangeText(e: Estimate): String? {
@@ -56,8 +71,10 @@ object BleRange {
 /** 읽은 세기를 모아 가운데 값으로 고르고, 3초 전과 견줘 가까워지는지 본다. */
 class BleTracker {
     private val samples = ArrayDeque<Pair<Long, Int>>()
+    private var txPower: Int? = null
 
-    fun push(rssi: Int, atMs: Long) {
+    fun push(rssi: Int, atMs: Long, tx: Int? = null) {
+        if (tx != null) txPower = tx
         samples.addLast(atMs to rssi)
         while (samples.isNotEmpty() && atMs - samples.first().first > BleRange.STALE_MS) samples.removeFirst()
     }
@@ -72,7 +89,7 @@ class BleTracker {
             val d = now - median(older.map { it.second })
             when { d >= 4 -> BleRange.Trend.CLOSER; d <= -4 -> BleRange.Trend.FARTHER; else -> BleRange.Trend.STEADY }
         }
-        return BleRange.Estimate(now, trend)
+        return BleRange.Estimate(now, trend, BleRange.oneMeter(txPower))
     }
 
     private fun median(v: List<Int>): Double = v.sorted().let { if (it.size % 2 == 1) it[it.size / 2].toDouble() else (it[it.size / 2 - 1] + it[it.size / 2]) / 2.0 }

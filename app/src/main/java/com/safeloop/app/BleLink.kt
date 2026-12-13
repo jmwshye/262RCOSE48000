@@ -17,9 +17,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +24,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
@@ -63,7 +59,7 @@ object BleBeacon {
             advertiser.startAdvertising(
                 AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                     .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH).setConnectable(false).setTimeout(0).build(),
-                AdvertiseData.Builder().setIncludeDeviceName(false).addServiceUuid(ParcelUuid(BleRange.serviceUuid(incidentId))).build(),
+                AdvertiseData.Builder().setIncludeDeviceName(false).setIncludeTxPowerLevel(true).addServiceUuid(ParcelUuid(BleRange.serviceUuid(incidentId))).build(),
                 cb,
             )
             callback = cb
@@ -87,17 +83,14 @@ fun rememberBleRange(callId: String): State<BleRange.Estimate?> {
     val context = LocalContext.current
     val state = remember(callId) { mutableStateOf<BleRange.Estimate?>(null) }
     val tracker = remember(callId) { BleTracker() }
-    var granted by remember { mutableStateOf(bleGranted(context)) }
-    if (!granted && LocalActivityResultRegistryOwner.current != null) {
-        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = bleGranted(context) }
-        LaunchedEffect(Unit) { ask.launch(blePermissions) }
-    }
+    // 권한은 처음 설정 때 받는다(MainActivity). 긴급 중에는 묻지 않고, 없으면 GPS만 쓴다.
+    val granted = remember { bleGranted(context) }
     DisposableEffect(callId, granted) {
         val scanner = if (granted) adapter(context)?.bluetoothLeScanner else null
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val now = SystemClock.elapsedRealtime()
-                tracker.push(result.rssi, now)
+                tracker.push(result.rssi, now, result.txPower.takeIf { it != ScanResult.TX_POWER_NOT_PRESENT })
                 state.value = tracker.current(now)
             }
         }

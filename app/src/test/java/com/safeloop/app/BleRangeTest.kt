@@ -41,4 +41,28 @@ class BleRangeTest {
         assertEquals(BleRange.serviceUuid("a"), BleRange.serviceUuid("a"))
         assertNotEquals(BleRange.serviceUuid("a"), BleRange.serviceUuid("b"))
     }
+
+    @Test fun txPowerCalibratesOneMeterAndIgnoresNonsense() {
+        assertEquals(BleRange.RSSI_AT_1M, BleRange.oneMeter(BleRange.TX_REF), 0.01)
+        assertEquals(BleRange.RSSI_AT_1M - 8, BleRange.oneMeter(BleRange.TX_REF - 8), 0.01)
+        assertEquals(BleRange.RSSI_AT_1M, BleRange.oneMeter(null), 0.01)
+        assertEquals(BleRange.RSSI_AT_1M, BleRange.oneMeter(127), 0.01)
+        val t = BleTracker(); t.push(-60, 0L, BleRange.TX_REF - 8)
+        assertTrue(t.current(0L)!!.toM < BleRange.Estimate(-60.0, BleRange.Trend.STEADY).toM)
+    }
+
+    @Test fun bluetoothLeadsOnlyWhenNarrowerThanGps() {
+        val near = BleRange.Estimate(-62.0, BleRange.Trend.STEADY)
+        assertTrue(BleRange.preferOverGps(near, 49.0))
+        assertTrue(BleRange.preferOverGps(near, null))
+        assertFalse(BleRange.preferOverGps(near, 1.0))
+        assertFalse(BleRange.preferOverGps(BleRange.Estimate(-110.0, BleRange.Trend.STEADY), 49.0))
+        assertFalse(BleRange.preferOverGps(null, 49.0))
+    }
+
+    @Test fun arrivalHintOnlyWhenVeryClose() {
+        assertTrue(BleRange.nearArrival(BleRange.Estimate(-50.0, BleRange.Trend.STEADY)))
+        assertFalse(BleRange.nearArrival(BleRange.Estimate(-75.0, BleRange.Trend.STEADY)))
+        assertFalse(BleRange.nearArrival(null))
+    }
 }

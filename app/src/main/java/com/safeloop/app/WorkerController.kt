@@ -115,7 +115,11 @@ class WorkerController(private val app:Application):AndroidViewModel(app) {
    if(was=="pending"&&prompt.state=="unverified")event("확인 요청 응답 없음","안전 미확인",true)
   }
  }
- private fun update(next:WorkerState){state=next;if(next.preview)storage.save(next)}
+ private fun update(next:WorkerState){
+  // 내 호출이 모두 닫히면 블루투스 신호를 끈다(켜 둘 이유가 없고 배터리·위치 노출을 줄인다).
+  if(!next.preview&&state.activeCalls.any{it.isSubject(state.uid)}&&next.activeCalls.none{it.isSubject(next.uid)})BleBeacon.stop(app)
+  state=next;if(next.preview)storage.save(next)
+ }
  private fun event(title:String,detail:String,estimate:Boolean=false){check(state.preview);val entry=WorkerEvent(UUID.randomUUID().toString(),title,detail,estimate=estimate);update(state.copy(events=listOf(entry.copy(hash=eventHash(state.events.firstOrNull()?.hash.orEmpty(),entry)))+state.events))}
  var serverDown by mutableStateOf(false)
  // 가입·로그인 화면은 오류를 화면 위에 계속 보인다. 다시 시도하면 앞선 오류를 지운다(U28).
