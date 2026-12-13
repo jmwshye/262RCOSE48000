@@ -147,7 +147,7 @@ fun WorkerOnboarding(stage: String, controller: WorkerController, actions: Worke
                     PageHeading("가입 4 / 4", "이 권한이 필요해요", "필요한 때만 쓰고, 이유를 먼저 알려 드려요.")
                     FlatBox {
                         listOf(Triple("알림", "긴급 호출을 놓치지 않으려고요", true), Triple("움직임 감지", "충격을 감지하고, 켜져 있음을 알림으로 보여요", true),
-                            Triple("위치", "근무 중에 써요. 가장 가까운 동료를 부르고, 넘어졌을 때 위치를 알려요", true), Triple("카메라", "동료·위험 요소 촬영, 도움 요청 때 상황 영상. 소리는 남기지 않아요", false), Triple("마이크", "말로 도움을 요청할 때만 들어요. 녹음은 저장하지 않아요", false)).forEachIndexed { i, (name, why, needed) ->
+                            Triple("위치", "근무 중에 써요. 가장 가까운 동료를 부르고, 넘어졌을 때 위치를 알려요", true), Triple("근처 기기(블루투스)", "긴급 때만 써요. 건물 안에서 GPS가 흐리면 동료 폰까지 거리를 재요. 위치를 보내지 않아요", true), Triple("카메라", "동료·위험 요소 촬영, 도움 요청 때 상황 영상. 소리는 남기지 않아요", false), Triple("마이크", "말로 도움을 요청할 때만 들어요. 녹음은 저장하지 않아요", false)).forEachIndexed { i, (name, why, needed) ->
                             if (i > 0) HorizontalDivider(color = Line)
                             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Column(Modifier.weight(1f)) { Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink); Text(why, fontSize = 14.sp, lineHeight = 21.sp, color = Muted) }
