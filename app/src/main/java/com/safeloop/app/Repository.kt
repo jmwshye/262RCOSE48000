@@ -60,6 +60,7 @@ class Repository(context: Context) {
         context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         context.stopService(Intent(context, SafetyService::class.java))
         WorkManager.getInstance(context).cancelAllWorkByTag(queueTag)
+        BleBeacon.stop(context)
         prefs.edit().remove("nestSiteId").remove("localCallId").remove("localAlert").remove("ackAlert")
             .remove("attendanceId").remove("pendingSignal").remove("signalFailed").remove("signalSession").remove("signalSite").remove("signalAt")
             .remove("signalReply").remove("signalReplySent").remove("signalPressure").remove("highRiskTask").remove(PendingInput.DEVICE).remove(PendingInput.ANSWER)
@@ -196,6 +197,8 @@ class Repository(context: Context) {
                 recoveredSignalNotice(requestId, prefs.getString("localAlert", null), prefs.getString("ackAlert", null), incident["status"] as? String)
             } else null
         }
+        // 가는 동료가 건물 안에서 거리를 잴 수 있게 이 폰이 블루투스 신호를 낸다(권한·블루투스가 없으면 건너뛴다).
+        BleBeacon.start(context, id)
         notice?.let { notifySelfAlert(context, expected.siteId, expected.userId, id, it, requestId, quiet = true, shownInApp = true) }
         sendSignalReply(requestId, id, expected)
         sendSignalPressure(requestId, id, expected)

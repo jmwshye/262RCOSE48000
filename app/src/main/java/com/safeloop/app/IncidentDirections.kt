@@ -14,6 +14,10 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import kotlin.math.roundToInt
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -83,6 +88,7 @@ fun IncidentDirections(
     val here = live ?: first
     val heading by rememberHeading()
     val pressure by rememberPressure()
+    val ble by rememberBleRange(call.id)
     // 수락한 뒤 처음 읽은 기압. 몇 분 사이의 오르내림은 날씨 영향이 거의 없어 "수락 뒤 몇 m 올라왔는지"를 믿을 만하게 보여 준다.
     var acceptHpa by rememberSaveable(call.id) { mutableStateOf<Double?>(null) }
     LaunchedEffect(pressure != null) { if (acceptHpa == null) acceptHpa = pressure }
@@ -101,7 +107,7 @@ fun IncidentDirections(
             targetHeight = call.targetHeight, heightLine = call.heightLine,
             mine = EnRouteHeight.mine(checkIn, pressure, now),
             climbM = EnRouteHeight.climb(acceptHpa?.let { FloorEstimate.Baseline(it, 0L) }, pressure),
-            virtual = false,
+            virtual = false, ble = ble,
             waiting = when {
                 here != null -> null
                 failed && !granted -> "내 위치를 확인하지 못했어요. 동료의 작업 구역을 확인해 주세요."
@@ -122,13 +128,19 @@ private fun DemoDirections(call: WorkerCall) {
     var t by rememberSaveable(call.id) { mutableLongStateOf(0L) }
     LaunchedEffect(call.id) { while (true) { delay(1_000); if (t < EnRouteDemo.LENGTH_MS) t += 1_000 } }
     val f = EnRouteDemo.at(t)
+    // 체험: 건물에 들어온 뒤(32초~)에는 가상 블루투스 신호를 넣는다. 실제 신호는 내보내지도 읽지도 않는다.
+    val ble = if (t < 32_000L) null else {
+        val fr = Direction.frameFor(listOf(EnRouteDemo.target.lat to EnRouteDemo.target.lng))
+        val d = kotlin.math.hypot(PlanGeo.local(fr, f.pos).dist(PlanGeo.local(fr, EnRouteDemo.target)), 9.0 - f.climbM).coerceAtLeast(1.0)
+        BleRange.Estimate(BleRange.RSSI_AT_1M - 10 * BleRange.PATH_LOSS * kotlin.math.log10(d), if (t < 55_000L) BleRange.Trend.CLOSER else BleRange.Trend.STEADY)
+    }
     EnRouteBody(
         EnRouteModel(
             callId = call.id, subjectName = call.subjectName, plan = EnRouteDemo.plan, target = EnRouteDemo.target,
             targetAccuracyM = EnRouteDemo.TARGET_ACCURACY_M, me = f.pos, myAccuracyM = f.accuracyM, fixAt = f.at, heading = f.headingDeg,
             zoneText = "101동", targetHeight = EnRouteDemo.targetHeight,
             heightLine = EnRouteDemo.targetHeight.height?.let { FloorEstimate.heightDiffLabel(it) }?.let { "출근한 곳보다 $it" },
-            mine = FloorEstimate.Height(f.climbM, 0.8), climbM = f.climbM, virtual = true, waiting = null,
+            mine = FloorEstimate.Height(f.climbM, 0.8), climbM = f.climbM, virtual = true, waiting = null, ble = ble,
         ),
         sound = null,
     )
@@ -162,6 +174,8 @@ private data class EnRouteModel(
     val climbM: Double?,
     val virtual: Boolean,
     val waiting: String?,
+    /** 동료 폰의 블루투스 신호로 본 거리 범위. 신호가 없으면 null */
+    val ble: BleRange.Estimate? = null,
 )
 
 @Composable
@@ -206,16 +220,20 @@ private fun EnRouteBody(m: EnRouteModel, sound: (@Composable (Float, Float) -> U
     val screenH = LocalConfiguration.current.screenHeightDp
     val fontScale = LocalDensity.current.fontScale
     val avail = (screenH - 220).coerceAtLeast(360)
-    val panelText = (if (gateOpen) 78f else 58f) * fontScale
+    // 블루투스 신호가 가까이 잡히면 같은 건물 안으로 보고 단면을 펼친다. 건물 안에서는 GPS보다 이 신호가 거리를 더 잘 알려 준다.
+    val bleText = m.ble?.let { BleRange.rangeText(it) }
+    val open = gateOpen || bleText != null
+    val panelText = (if (open) 78f else 58f) * fontScale
     val mapTarget = when {
         targetZone == null -> (avail - 8f)
-        gateOpen -> (avail - panelText - 40f) * .5f
+        open -> (avail - panelText - 40f) * .5f
         else -> avail - panelText - 40f
     }.coerceIn(220f, 560f)
     val sectionH = (avail - panelText - 40f - mapTarget).coerceIn(140f, 360f)
     val mapH by animateDpAsState(mapTarget.dp, tween(if (reduceMotion()) 0 else Motion.SHEET), label = "mapH")
 
     val distanceLabel = when {
+        bleText != null -> bleText
         m.waiting != null -> null
         distanceOk -> Direction.distanceText(meters!!)
         else -> null
@@ -229,10 +247,10 @@ private fun EnRouteBody(m: EnRouteModel, sound: (@Composable (Float, Float) -> U
     TopView(
         f, plan, targetZone?.id, targetPt, m.targetAccuracyM, mePt, m.myAccuracyM, if (directionOk) m.heading else null, trail, directionOk,
         height = mapH, distance = distanceLabel,
-        notice = m.waiting ?: if (!distanceOk && meters != null) "오차가 커서 거리·방향을 숨겼어요" else null,
-        direction = directionLabel, ahead = rel != null && Direction.ahead(rel), virtual = m.virtual,
+        notice = if (bleText != null && !distanceOk) "GPS 오차가 커서 블루투스 신호로 거리를 보여요" else m.waiting ?: if (!distanceOk && meters != null) "오차가 커서 거리·방향을 숨겼어요" else null,
+        direction = directionLabel, ahead = rel != null && Direction.ahead(rel), virtual = m.virtual, ble = m.ble,
     )
-    if (targetZone != null) SidePanel(targetZone, gateOpen, m, sectionH.dp)
+    if (targetZone != null) SidePanel(targetZone, open, m, sectionH.dp)
     if (distanceOk && sound != null) sound(meters!!, checkNotNull(accuracy))
     extra()
     NoteText("위쪽이 북쪽이에요. 파란 화살표가 나, 빨간 점이 ${m.subjectName} 님 폰이 감지된 자리예요. 위치 오차가 있어요. 실제 길과 장애물을 보고 안전하게 가 주세요.")
@@ -243,9 +261,11 @@ private fun EnRouteBody(m: EnRouteModel, sound: (@Composable (Float, Float) -> U
 private fun TopView(
     f: Direction.Frame, plan: SitePlan?, targetZoneId: String?, target: Pt, targetAccuracy: Double?,
     me: Pt?, myAccuracy: Double?, heading: Float?, trail: Trail, showLine: Boolean,
-    height: Dp, distance: String?, notice: String?, direction: String?, ahead: Boolean, virtual: Boolean,
+    height: Dp, distance: String?, notice: String?, direction: String?, ahead: Boolean, virtual: Boolean, ble: BleRange.Estimate? = null,
 ) {
     val reduce = reduceMotion()
+    val pulse by rememberPulse(reduce)
+    val near = remember { booleanArrayOf(false) }
     val spec = tween<Float>(if (reduce) 0 else 2_000, easing = LinearEasing)
     val east by animateFloatAsState((me?.e ?: 0.0).toFloat(), spec, label = "east")
     val north by animateFloatAsState((me?.n ?: 0.0).toFloat(), spec, label = "north")
@@ -261,11 +281,19 @@ private fun TopView(
         val content = boundary.ifEmpty { shapes.flatMap { it.second } } + listOfNotNull(target, me)
         val halfW = with(density) { (maxWidth / 2 - 18.dp).toPx() }
         val halfH = with(density) { (height / 2 - 18.dp).toPx() }
-        val px = if (plan != null && content.isNotEmpty()) minOf(halfW / content.maxOf { kotlin.math.abs(it.e) }.coerceAtLeast(15.0).toFloat(), halfH / content.maxOf { kotlin.math.abs(it.n) }.coerceAtLeast(15.0).toFloat())
+        val basePx = if (plan != null && content.isNotEmpty()) minOf(halfW / content.maxOf { kotlin.math.abs(it.e) }.coerceAtLeast(15.0).toFloat(), halfH / content.maxOf { kotlin.math.abs(it.n) }.coerceAtLeast(15.0).toFloat())
             else if (span > 0f) minOf(halfW, halfH) / span else 1f
+        // 가까이 가면(40m 안) 나와 동료 폰이 판에 꽉 차게 당겨 보인다. 55m 넘게 멀어지면 부지 전체로 돌아간다.
+        val gap = me?.dist(target)
+        if (gap != null) { if (!near[0] && gap < 40.0) near[0] = true else if (near[0] && gap > 55.0) near[0] = false }
+        val zoomed = near[0] && me != null && gap != null
+        val zoomSpec = tween<Float>(if (reduce) 0 else Motion.SHEET)
+        val px by animateFloatAsState(if (zoomed) maxOf(basePx, minOf(halfW, halfH) / (gap!! / 2 + 14.0).coerceAtLeast(28.0).toFloat()) else basePx, zoomSpec, label = "zoom")
+        val focusE by animateFloatAsState(if (zoomed) ((me!!.e + target.e) / 2).toFloat() else 0f, zoomSpec, label = "focusE")
+        val focusN by animateFloatAsState(if (zoomed) ((me!!.n + target.n) / 2).toFloat() else 0f, zoomSpec, label = "focusN")
         val step = Direction.gridStepM(with(density) { 48.dp.toPx() } / px)
         // 부지가 가로로 길면 판도 그만큼만 높인다. 남는 높이를 빈 땅으로 채우지 않는다. 위아래 50dp씩은 판 위 글(거리·방향·축척)이 부지를 가리지 않게 비운다.
-        val boardH = if (plan != null && content.isNotEmpty()) minOf(height, with(density) { (2 * content.maxOf { kotlin.math.abs(it.n) }.coerceAtLeast(15.0).toFloat() * px).toDp() + 100.dp }) else height
+        val boardH = if (plan != null && content.isNotEmpty()) minOf(height, with(density) { (2 * content.maxOf { kotlin.math.abs(it.n) }.coerceAtLeast(15.0).toFloat() * basePx).toDp() + 100.dp }) else height
         Column {
             Box(
                 Modifier.fillMaxWidth().height(boardH).clip(SignShape).background(MapGround, SignShape).border(1.dp, Line, SignShape)
@@ -273,7 +301,7 @@ private fun TopView(
             ) {
                 Canvas(Modifier.fillMaxSize()) {
                     if (span <= 0f) return@Canvas
-                    fun at(p: Pt) = Offset(center.x + p.e.toFloat() * px, center.y - p.n.toFloat() * px)
+                    fun at(p: Pt) = Offset(center.x + (p.e.toFloat() - focusE) * px, center.y - (p.n.toFloat() - focusN) * px)
                     fun path(points: List<Pt>) = Path().apply { points.forEachIndexed { i, p -> val o = at(p); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }; close() }
                     if (plan == null && gridVisible(step, px)) {
                         var g = center.x % (step * px); while (g < size.width) { drawLine(GridLine, Offset(g, 0f), Offset(g, size.height), 1f); g += step * px }
@@ -287,7 +315,9 @@ private fun TopView(
                     for ((z, pts, c) in shapes) {
                         val hit = z.id == targetZoneId
                         val p = path(pts)
-                        drawPath(p, if (hit) DangerSoft else NeutralFill)
+                        // 건물이 땅에서 솟은 것처럼 보이게 오른쪽 아래로 옅은 그림자를 둔다.
+                        translate(3.dp.toPx(), 3.dp.toPx()) { drawPath(p, Line) }
+                        drawPath(p, if (hit) DangerSoft else Color.White)
                         drawPath(p, if (hit) Danger else Line, style = Stroke((if (hit) 2.5 else 1.0).dp.toPx()))
                         val label = measurer.measure(z.name, TextStyle(fontSize = 12.sp, fontWeight = if (hit) FontWeight.Bold else FontWeight.Normal, color = if (hit) Danger else Muted))
                         // 이름은 동 위쪽 테두리 바로 위에 둔다. 가운데 두면 안에 찍힌 점이 가린다.
@@ -300,12 +330,26 @@ private fun TopView(
                     }
                     val tgt = at(target)
                     targetAccuracy?.let { drawCircle(Danger.copy(alpha = .10f), (it.toFloat() * px).coerceIn(14.dp.toPx(), size.minDimension / 2), tgt) }
+                    drawCircle(Danger.copy(alpha = .35f * (1f - pulse)), (10 + 16 * pulse).dp.toPx(), tgt)
                     drawCircle(Color.White, 11.dp.toPx(), tgt)
                     drawCircle(Danger, 8.dp.toPx(), tgt)
                     if (me == null) return@Canvas
-                    val mine = Offset(center.x + east * px, center.y - north * px)
+                    val mine = Offset(center.x + (east - focusE) * px, center.y - (north - focusN) * px)
                     myAccuracy?.let { drawCircle(Brand.copy(alpha = .10f), (it.toFloat() * px).coerceIn(14.dp.toPx(), size.minDimension / 2), mine) }
-                    if (showLine) drawLine(Muted, mine, tgt, 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+                    if (ble != null && !ble.weak) {
+                        // 블루투스 거리 띠: 동료 폰은 나에게서 이 띠만큼 떨어진 어딘가에 있다(방향은 모른다).
+                        val r0 = ble.fromM.toFloat() * px; val r1 = (ble.toM.toFloat() * px).coerceAtLeast(r0 + 6.dp.toPx())
+                        drawCircle(Sky.copy(alpha = .22f), (r0 + r1) / 2, mine, style = Stroke(r1 - r0))
+                        drawCircle(Sky, r1, mine, style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
+                    }
+                    if (showLine) {
+                        // 나에서 동료 폰까지의 곧은 선(실제 길이 아니다). 점선이 동료 쪽으로 흐른다.
+                        drawLine(Color.White, mine, tgt, 7.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(Brand.copy(alpha = .6f), mine, tgt, 4.dp.toPx(), cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12.dp.toPx(), 10.dp.toPx()), -pulse * 22.dp.toPx()))
+                        drawCircle(Color.White, 11.dp.toPx(), tgt)
+                        drawCircle(Danger, 8.dp.toPx(), tgt)
+                    }
                     if (heading != null) {
                         val reach = 64.dp.toPx()
                         drawArc(Brush.radialGradient(listOf(Sky.copy(alpha = .6f), Sky.copy(alpha = 0f)), mine, reach), heading - 90f - Direction.CONE_DEG / 2, Direction.CONE_DEG, true,
@@ -329,7 +373,15 @@ private fun TopView(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (distance != null) Text(distance, Modifier.background(Color.White.copy(alpha = .92f), TagShape).padding(horizontal = 8.dp, vertical = 2.dp), fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
                         SLPill("시스템이 추정", amber = true, estimate = true, small = true)
-                        if (virtual) SLPill("체험 · 가상", neutral = true, small = true)
+                    }
+                    if (virtual) SLPill("체험 · 가상", neutral = true, small = true)
+                    if (ble != null) Row(
+                        Modifier.background(Color.White.copy(alpha = .92f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp)
+                            .semantics { contentDescription = "블루투스 신호 ${ble.bars}칸. ${BleRange.trendText(ble)}. 시스템 추정" },
+                        verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        for (i in 1..4) Box(Modifier.width(4.dp).height((4 + i * 3).dp).background(if (i <= ble.bars) Sky else Line))
+                        Text(" 블루투스 · ${BleRange.trendText(ble)}", fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
                     }
                     if (notice != null) Text(notice, Modifier.background(PaleAmber.copy(alpha = .95f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 13.sp, lineHeight = 18.sp, color = WarnInk)
                 }
@@ -383,7 +435,7 @@ private fun SidePanel(zone: PlanZone, open: Boolean, m: EnRouteModel, sectionHei
             val sub = listOfNotNull(m.climbM?.let { EnRouteHeight.climbText(it) }, "내 높이는 알 수 없어요".takeIf { instruction == null && mine == null && target != null })
             if (sub.isNotEmpty()) Text(sub.joinToString(" · "), fontSize = 13.sp, color = Muted)
         }
-        Section(zone, target, mine, sectionHeight)
+        Section(zone, target, mine, sectionHeight, diff?.takeIf { instruction != null && instruction != "비슷한 높이예요" }?.let { "약 ${kotlin.math.abs(it.centerM).roundToInt()}m" })
     }
 }
 
@@ -397,28 +449,45 @@ private fun PanelHead(title: String, note: String?) {
     }
 }
 
-/** 단면 그림. 0m는 1층 바닥(출근한 곳). 층 높이를 입력한 동만 층 선과 층 이름을 그린다. */
+/** 깜빡임 0→1(1.6초). 움직임 줄이기를 켰으면 0에 멈춘다. */
 @Composable
-private fun Section(zone: PlanZone, target: FloorEstimate.Height?, mine: FloorEstimate.Height?, height: Dp) {
+private fun rememberPulse(reduce: Boolean): State<Float> =
+    if (reduce) remember { mutableStateOf(0f) }
+    else rememberInfiniteTransition(label = "pulse").animateFloat(0f, 1f, infiniteRepeatable(tween(1_600, easing = LinearEasing)), label = "pulse")
+
+/**
+ * 단면 그림. 0m는 1층 바닥(출근한 곳). 층 높이를 입력한 동만 층 선과 층 이름을 그린다.
+ * 동료 폰 높이 범위에 걸친 층은 빨갛게, 내 높이 범위에 걸친 층은 파랗게 칠한다(범위라서 두 층이 칠해질 수 있다).
+ * diffLabel이 있으면 나와 동료 폰 사이에 높이 차 화살표를 그린다.
+ */
+@Composable
+private fun Section(zone: PlanZone, target: FloorEstimate.Height?, mine: FloorEstimate.Height?, height: Dp, diffLabel: String? = null) {
     val measurer = rememberTextMeasurer()
+    val reduce = reduceMotion()
+    val pulse by rememberPulse(reduce)
     val floorM = zone.floorHeightM
     val lift = FloorEstimate.BASELINE_PHONE_M
     val t = target?.let { FloorEstimate.Height(it.centerM + lift, it.errorM) }
-    val me = mine?.let { FloorEstimate.Height(it.centerM + lift, it.errorM) }
+    val meRaw = mine?.let { FloorEstimate.Height(it.centerM + lift, it.errorM) }
+    // 내 높이는 값이 바뀌면 사이를 이어 움직인다(계단을 오르는 모습).
+    val meCenter by animateFloatAsState((meRaw?.centerM ?: 0.0).toFloat(), tween(if (reduce) 0 else 1_000, easing = LinearEasing), label = "myHeight")
+    val me = meRaw?.let { FloorEstimate.Height(meCenter.toDouble(), it.errorM) }
     val topBuilding = if (floorM != null && zone.floorsAbove != null) zone.floorsAbove * floorM else 0.0
     val bottomBuilding = if (floorM != null && zone.floorsBelow != null) -zone.floorsBelow * floorM else 0.0
-    val top = listOfNotNull(topBuilding + 1.5, t?.toM?.plus(1.5), me?.toM?.plus(1.5), 6.0).max()
-    val bottom = listOfNotNull(bottomBuilding - 1.0, t?.fromM?.minus(1.0), me?.fromM?.minus(1.0), -1.5).min()
+    val top = listOfNotNull(topBuilding + 1.5, t?.toM?.plus(1.5), meRaw?.toM?.plus(1.5), 6.0).max()
+    val bottom = listOfNotNull(bottomBuilding - 1.0, t?.fromM?.minus(1.0), meRaw?.fromM?.minus(1.0), -1.5).min()
     Box(
         Modifier.fillMaxWidth().height(height).clip(SignShape).background(MapGround, SignShape).border(1.dp, Line, SignShape)
-            .semantics { contentDescription = "옆에서 본 ${zone.name} 단면. 빨간 띠가 동료 폰 높이, 파란 띠가 내 높이" },
+            .semantics { contentDescription = "옆에서 본 ${zone.name} 단면. 빨간 점이 동료 폰 높이, 파란 점이 내 높이" },
     ) {
         Canvas(Modifier.fillMaxSize().padding(vertical = 8.dp)) {
-            val h = size.height; val w = size.width
+            val h = size.height; val w = size.width; val u = 1.dp.toPx()
             fun y(m: Double) = (h * (top - m) / (top - bottom)).toFloat()
-            val left = w * .26f; val right = w * .70f
-            // 건물 몸통
-            if (topBuilding > 0 || bottomBuilding < 0) drawRect(Color.White, Offset(left, y(topBuilding)), Size(right - left, y(bottomBuilding) - y(topBuilding)))
+            val left = w * .22f; val right = w * .72f; val bw = right - left
+            fun overlaps(x: FloorEstimate.Height?, f0: Double, f1: Double) = x != null && x.fromM < f1 && x.toM > f0
+            // 땅
+            drawRect(NeutralFill.copy(alpha = .55f), Offset(0f, y(0.0)), Size(w, h - y(0.0)))
+            if (topBuilding > 0 || bottomBuilding < 0) drawRect(Color.White, Offset(left, y(topBuilding)), Size(bw, y(bottomBuilding) - y(topBuilding)))
             val label = { text: String, x: Float, yy: Float, color: Color, bold: Boolean ->
                 val l = measurer.measure(text, TextStyle(fontSize = 11.sp, color = color, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal))
                 drawText(l, topLeft = Offset(x, yy - l.size.height / 2f))
@@ -427,30 +496,53 @@ private fun Section(zone: PlanZone, target: FloorEstimate.Height?, mine: FloorEs
                 val from = zone.floorsBelow?.let { -it } ?: 0
                 val to = zone.floorsAbove ?: kotlin.math.ceil(top / floorM).toInt()
                 for (i in from until to) {
-                    val y0 = y(i * floorM)
-                    drawLine(Line, Offset(left, y0), Offset(right, y0), 1.dp.toPx())
-                    val name = floorLabel(if (i >= 0) i + 1 else i)
-                    label(name, 4.dp.toPx(), y((i + .5) * floorM), Muted, false)
+                    val f0 = i * floorM; val f1 = f0 + floorM
+                    val hitT = overlaps(t, f0, f1); val hitMe = overlaps(me, f0, f1)
+                    val fill = when { hitT && hitMe -> null; hitT -> DangerSoft; hitMe -> BrandSoft; else -> null }
+                    if (fill != null) drawRect(fill, Offset(left, y(f1)), Size(bw, y(f0) - y(f1)))
+                    if (hitT && hitMe) {
+                        drawRect(BrandSoft, Offset(left, y(f1)), Size(bw / 2, y(f0) - y(f1)))
+                        drawRect(DangerSoft, Offset(left + bw / 2, y(f1)), Size(bw / 2, y(f0) - y(f1)))
+                    }
+                    drawLine(Line, Offset(left, y(f0)), Offset(right, y(f0)), u)
+                    label(floorLabel(if (i >= 0) i + 1 else i), 4 * u, y((i + .5) * floorM), if (hitT) Danger else if (hitMe) Brand else Muted, hitT || hitMe)
                 }
-                drawLine(Line, Offset(left, y(to * floorM)), Offset(right, y(to * floorM)), 1.dp.toPx())
+                drawLine(Line, Offset(left, y(to * floorM)), Offset(right, y(to * floorM)), u)
             } else {
                 // 층 높이를 모르면 미터 눈금만
                 var mm = 0.0
-                while (mm <= top) { label("${mm.toInt()}m", 4.dp.toPx(), y(mm), Muted, false); drawLine(GridLine, Offset(left, y(mm)), Offset(right, y(mm)), 1f); mm += 5.0 }
+                while (mm <= top) { label("${mm.toInt()}m", 4 * u, y(mm), Muted, false); drawLine(GridLine, Offset(left, y(mm)), Offset(right, y(mm)), 1f); mm += 5.0 }
             }
-            drawLine(Ink, Offset(0f, y(0.0)), Offset(w, y(0.0)), 2.dp.toPx())
-            if (topBuilding > 0) drawRect(Muted, Offset(left, y(topBuilding)), Size(right - left, y(bottomBuilding) - y(topBuilding)), style = Stroke(1.5.dp.toPx()))
+            drawLine(Ink, Offset(0f, y(0.0)), Offset(w, y(0.0)), 2 * u)
+            if (topBuilding > 0) drawRect(Muted, Offset(left, y(topBuilding)), Size(bw, y(bottomBuilding) - y(topBuilding)), style = Stroke(1.5f * u))
+            val xMe = left + bw * .28f; val xT = left + bw * .72f
             t?.let {
-                drawRect(Danger.copy(alpha = .18f), Offset(left + (right - left) * .52f, y(it.toM)), Size((right - left) * .4f, y(it.fromM) - y(it.toM)))
-                val c = Offset(left + (right - left) * .72f, y(it.centerM))
-                drawCircle(Color.White, 8.dp.toPx(), c); drawCircle(Danger, 6.dp.toPx(), c)
-                label("동료 폰", right + 6.dp.toPx(), y(it.centerM), Danger, true)
+                // 세로 막대가 높이 범위, 점이 가운데 값
+                drawLine(Danger.copy(alpha = .45f), Offset(xT, y(it.toM)), Offset(xT, y(it.fromM)), 4 * u, cap = StrokeCap.Round)
+                val c = Offset(xT, y(it.centerM))
+                drawCircle(Danger.copy(alpha = .35f * (1f - pulse)), (8 + 12 * pulse) * u, c)
+                drawCircle(Color.White, 9 * u, c); drawCircle(Danger, 7 * u, c)
+                label("동료 폰", right + 6 * u, y(it.centerM), Danger, true)
             }
             me?.let {
-                drawRect(Brand.copy(alpha = .18f), Offset(left + (right - left) * .08f, y(it.toM)), Size((right - left) * .4f, y(it.fromM) - y(it.toM)))
-                val c = Offset(left + (right - left) * .28f, y(it.centerM))
-                drawCircle(Color.White, 8.dp.toPx(), c); drawCircle(Brand, 6.dp.toPx(), c)
-                label("나", right + 6.dp.toPx(), y(it.centerM).let { yy -> if (t != null && kotlin.math.abs(yy - y(t.centerM)) < 14.dp.toPx()) yy + 14.dp.toPx() else yy }, Brand, true)
+                drawLine(Brand.copy(alpha = .45f), Offset(xMe, y(it.toM)), Offset(xMe, y(it.fromM)), 4 * u, cap = StrokeCap.Round)
+                val c = Offset(xMe, y(it.centerM))
+                drawCircle(Color.White, 9 * u, c); drawCircle(Brand, 7 * u, c)
+                label("나", right + 6 * u, y(it.centerM).let { yy -> if (t != null && kotlin.math.abs(yy - y(t.centerM)) < 14 * u) yy + 14 * u else yy }, Brand, true)
+            }
+            // 높이 차 화살표: 내 높이에서 동료 폰 높이까지
+            if (diffLabel != null && t != null && me != null) {
+                val yT = y(t.centerM); val yM = y(me.centerM)
+                if (kotlin.math.abs(yT - yM) > 26 * u) {
+                    val x = left + bw * .5f; val dir = if (yT < yM) 1f else -1f
+                    drawLine(Ink, Offset(x, yM), Offset(x, yT + dir * 6 * u), 2 * u)
+                    drawLine(Ink, Offset(x - 8 * u, yM), Offset(x + 8 * u, yM), 2 * u)
+                    drawPath(Path().apply { moveTo(x, yT); lineTo(x - 6 * u, yT + dir * 10 * u); lineTo(x + 6 * u, yT + dir * 10 * u); close() }, Ink)
+                    val l = measurer.measure(diffLabel, TextStyle(fontSize = 13.sp, color = Ink, fontWeight = FontWeight.Bold))
+                    val mid = Offset(x - l.size.width / 2f, (yT + yM) / 2 - l.size.height / 2f)
+                    drawRect(Color.White, Offset(mid.x - 4 * u, mid.y - 1 * u), Size(l.size.width + 8 * u, l.size.height + 2 * u))
+                    drawText(l, topLeft = mid)
+                }
             }
         }
     }
