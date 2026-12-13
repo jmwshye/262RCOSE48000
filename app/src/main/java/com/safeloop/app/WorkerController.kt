@@ -102,6 +102,8 @@ class WorkerController(private val app:Application):AndroidViewModel(app) {
   }else if(repository.hasSession){val user=checkNotNull(repository.currentUser);state=WorkerState.live(user.uid,user.name);onboarding="sites";reloadSites()}else if(session.getBoolean("connected",false)){onboarding="login";loginNotice=SessionExpiry.notice(app)?:expiryNotice(false);state=WorkerState.live("","작업자").copy(connectionProblem="로그인이 만료됐어요. 내 정보에서 다시 연결해 주세요.")}
   refreshMonitoring();readPreviewSensor();readLiveSensor()
   sensorCheck?.takeIf{it.reply!=null&&!it.sent}?.let{repository.scheduleSignalRecovery(it.id)}
+  // 내 호출이 모두 닫히면 블루투스 신호를 끈다. 서버 새로 고침은 update()를 거치지 않으므로 상태 자체를 지켜본다(12/13 실제 폰에서 찾음).
+  viewModelScope.launch{androidx.compose.runtime.snapshotFlow{!state.preview&&state.activeCalls.any{it.isSubject(state.uid)}}.collect{mine->if(!mine)BleBeacon.stop(app)}}
   viewModelScope.launch{while(isActive){now=System.currentTimeMillis();if(state.preview){
    val expired=state.calls.filter{it.stage=="self"&&it.status=="pending"&&now>=it.deadline}.map{it.id}
    if(expired.isNotEmpty()){update(state.copy(calls=state.calls.map{if(it.id in expired)it.copy(stage="peer")else it}));event("본인 응답 시간 종료","동료 확인 대기 · 체험 기록",true);previewExpiryNotice(expired,monitoringPrefs.getString("previewSignalId",null))?.let{notifyPreview("안전 확인이 필요해요","체험: 동료 확인을 기다리는 단계예요.",it)}}
@@ -115,11 +117,7 @@ class WorkerController(private val app:Application):AndroidViewModel(app) {
    if(was=="pending"&&prompt.state=="unverified")event("확인 요청 응답 없음","안전 미확인",true)
   }
  }
- private fun update(next:WorkerState){
-  // 내 호출이 모두 닫히면 블루투스 신호를 끈다(켜 둘 이유가 없고 배터리·위치 노출을 줄인다).
-  if(!next.preview&&state.activeCalls.any{it.isSubject(state.uid)}&&next.activeCalls.none{it.isSubject(next.uid)})BleBeacon.stop(app)
-  state=next;if(next.preview)storage.save(next)
- }
+ private fun update(next:WorkerState){state=next;if(next.preview)storage.save(next)}
  private fun event(title:String,detail:String,estimate:Boolean=false){check(state.preview);val entry=WorkerEvent(UUID.randomUUID().toString(),title,detail,estimate=estimate);update(state.copy(events=listOf(entry.copy(hash=eventHash(state.events.firstOrNull()?.hash.orEmpty(),entry)))+state.events))}
  var serverDown by mutableStateOf(false)
  // 가입·로그인 화면은 오류를 화면 위에 계속 보인다. 다시 시도하면 앞선 오류를 지운다(U28).
