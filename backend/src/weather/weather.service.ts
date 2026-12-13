@@ -304,12 +304,54 @@ export class WeatherService {
       .from(heightEstimates)
       .where(eq(heightEstimates.incidentId, incidentId))
       .orderBy(desc(heightEstimates.createdAt));
-    if (!rows.length) return { height: null };
+    const pair = await this.pairView(incidentId);
+    if (!rows.length) return { height: null, pair };
     return {
       height: {
         ...publicEstimate(rows[0]),
         history: rows.slice(1).map(publicEstimate),
       },
+      pair,
+    };
+  }
+
+  /**
+   * 사고 폰의 날것 기압(사고 때·출근 때). 가는 동료 폰이 자기 기압과 직접 견줘 높이 차이를 낸다(기상청 없이도).
+   * 위치가 아니라 기압 값만 준다. 볼 수 있는 사람은 height()와 같다.
+   */
+  private async pairView(incidentId: string) {
+    const [row] = await this.db
+      .select({
+        attendanceId: incidents.attendanceId,
+        hpa: incidentPressures.hpa,
+        at: incidentPressures.capturedAt,
+      })
+      .from(incidents)
+      .innerJoin(
+        incidentPressures,
+        eq(incidentPressures.incidentId, incidents.id),
+      )
+      .where(eq(incidents.id, incidentId))
+      .orderBy(desc(incidentPressures.capturedAt))
+      .limit(1);
+    if (!row) return null;
+    const [cal] = row.attendanceId
+      ? await this.db
+          .select({ hpa: calibrations.phoneHpa, at: calibrations.capturedAt })
+          .from(calibrations)
+          .where(
+            and(
+              eq(calibrations.attendanceId, row.attendanceId),
+              lte(calibrations.capturedAt, row.at),
+            ),
+          )
+          .orderBy(desc(calibrations.capturedAt))
+          .limit(1)
+      : [];
+    return {
+      incident: { hpa: row.hpa, at: row.at.toISOString() },
+      checkIn:
+        cal?.hpa != null ? { hpa: cal.hpa, at: cal.at.toISOString() } : null,
     };
   }
 

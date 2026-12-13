@@ -614,13 +614,19 @@ class WorkerController(private val app:Application):AndroidViewModel(app) {
   }
   // 보고 있는 남의 사건이면 기상청 기압 높이를 받아 온다. 끝난 사건은 한 번만. 실패해도 호출 화면은 그대로다.
   if(Features.KMA_HEIGHT)selected?.let{id->(active+listOfNotNull(openDetail)).firstOrNull{it.id==id}}?.takeIf{!it.isSubject(uid)&&(it.status!="closed"||it.id !in heightLines)}?.let{c->
-   try{val h=repository.get("/incidents/${c.id}/height").obj("height");val line=kmaHeightLine(h,c.zone);heightLines[c.id]=line;heightValues[c.id]=parseTargetHeight(h)?.takeIf{line?.startsWith("출근한 곳보다")==true}}catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiException&&e.status==401)throw e}
+   try{val r=repository.get("/incidents/${c.id}/height");val h=r.obj("height");val line=kmaHeightLine(h,c.zone);heightLines[c.id]=line
+    // 기상청 추정이 없어도 사고 폰의 날것 기압(pair)은 받아 두어 두 폰 직접 비교에 쓴다(12/13).
+    val pair=parsePair(r["pair"] as? Map<String,Any?>)
+    heightValues[c.id]=(parseTargetHeight(h)?.takeIf{line?.startsWith("출근한 곳보다")==true}?:pair?.let{TargetHeight("pair_only",null,null)})?.copy(pair=pair)}catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiException&&e.status==401)throw e}
   }
   val plan=loadPlan(siteId)
+  // 남의 호출을 보고 있으면 출근 뒤 날씨 변화를 기상청 값으로 받아 내 높이에서 뺀다. 실패하면 null(오차만 커진다).
+  val baseNow=checkInBaseline(today.nullText("id"))
+  val drift=if(Features.KMA_HEIGHT&&baseNow!=null&&selected!=null&&state.calls.any{it.id==selected&&!it.isSubject(uid)})weatherDrift(siteId,baseNow.at) else null
   if(version!=generation||siteId!=repository.siteId||selectedMonth!=recordsMonth||selectedDay!=timelineDay||revision!=incidentRevision)return@withLock
-  val allCalls=mergeIncidentResults(active,openDetail?.takeIf{selected==detailCallId},summaryCalls).map{c->heightLines[c.id]?.let{c.copy(heightLine=it,targetHeight=heightValues[c.id])}?:c}
+  val allCalls=mergeIncidentResults(active,openDetail?.takeIf{selected==detailCallId},summaryCalls).map{c->if(c.id in heightLines||c.id in heightValues)c.copy(heightLine=heightLines[c.id]?:c.heightLine,targetHeight=heightValues[c.id]?:c.targetHeight) else c}
   val currentWork=if(today.isNotEmpty())listOf(mapWork(today).copy(site=site.text("name")))else emptyList()
-  state=state.copy(sitePlan=plan,checkInBaseline=checkInBaseline(today.nullText("id")),name=signedInUser.name.ifBlank{state.name},siteId=siteId,site=site.text("name"),code=site.text("code"),job=site.text("occupation"),zone=site.text("zone"),wage=site.number("expectedWage")?.toInt()?:0,wageKnown=site["expectedWage"]!=null,
+  state=state.copy(sitePlan=plan,checkInBaseline=baseNow,weatherDriftHpa=drift,name=signedInUser.name.ifBlank{state.name},siteId=siteId,site=site.text("name"),code=site.text("code"),job=site.text("occupation"),zone=site.text("zone"),wage=site.number("expectedWage")?.toInt()?:0,wageKnown=site["expectedWage"]!=null,
    work=(currentWork+work+state.work.filter{!it.day.startsWith(recordsMonth)}).distinctBy{it.id}.sortedByDescending{it.start},checks=listOf("fallHazard","floorAndGuardrail","protectiveEquipment").map{answerLabel(checks[it])},
    locationStatus=today.text("locationStatus").ifBlank{"unverified"},liveAttendanceId=today.nullText("id"),buddyId=buddy.nullText("userId"),buddyAttendanceId=buddy.nullText("attendanceId"),buddyName=buddy.text("name").ifBlank{"배정 대기"},buddyZone=buddy.nullText("zone")?:"구역 미확인",buddyLeft=buddy.nullText("checkedOutAt")!=null,buddyState=if(buddy.nullText("checkedOutAt")!=null)"퇴근" else buddy.obj("device").text("state").let{when(it){"carried"->"휴대 중";"not_carried"->"미휴대";else->"연결 미확인"}},buddyCallable=buddy["callable"] as? Boolean?:true,
    carried=deviceState=="carried",deviceState=deviceState,peerChecked=peerStatus in listOf("photo_confirmed","statement_only"),peerStatus=peerStatus,peerEvidence=pairs,highRiskTask=today.nullText("highRiskTask"),highRiskStartedAt=parseTime(today["highRiskStartedAt"]),
@@ -659,6 +665,17 @@ class WorkerController(private val app:Application):AndroidViewModel(app) {
   catch(e:CancellationException){throw e}catch(e:Exception){if(e is ApiException&&e.status==401)throw e;state.sitePlan.takeIf{planSite==siteId}}
  }
  /** 출근 기압 기준값. 오늘 근무의 값만 쓴다. */
+ /** 출근 때부터 지금까지 기상청 관측소 기압 변화(hPa). 출근 때와 지금(20분 안) 값이 모두 있어야 한다. */
+ private suspend fun weatherDrift(siteId:String,checkInAt:Long):Double?=try{
+  val now=System.currentTimeMillis()
+  if(now-checkInAt>24*3_600_000L)null else run{
+  val fmt={t:Long->java.time.Instant.ofEpochMilli(t).toString()}
+  val rows=repository.get("/sites/$siteId/weather/pressure?from=${fmt(checkInAt-10*60_000L)}&to=${fmt(now)}").rows("readings")
+   .filter{it["valid"]==true}.mapNotNull{r->val pa=(r["pa"] as? Number)?.toDouble();val at=(r["observedAt"] as? String)?.let{runCatching{java.time.Instant.parse(it).toEpochMilli()}.getOrNull()};if(pa!=null&&at!=null)at to pa else null}
+  val first=rows.minByOrNull{kotlin.math.abs(it.first-checkInAt)};val last=rows.maxByOrNull{it.first}
+  if(first==null||last==null||kotlin.math.abs(first.first-checkInAt)>20*60_000L||now-last.first>20*60_000L)null else last.second-first.second
+  }
+ }catch(e:CancellationException){throw e}catch(_:Exception){null}
  private fun checkInBaseline(attendanceId:String?):FloorEstimate.Baseline?{
   if(attendanceId==null||monitoringPrefs.getString("checkInHpaShift",null)!=attendanceId)return null
   val hpa=monitoringPrefs.getString("checkInHpa",null)?.toDoubleOrNull()?:return null

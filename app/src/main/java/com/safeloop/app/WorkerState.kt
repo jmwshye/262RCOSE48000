@@ -113,7 +113,9 @@ data class WorkerState(
  /** 관리자가 그린 부지 도면(3-5 위에서 본 화면). 없으면 null */
  val sitePlan:SitePlan?=null,
  /** 오늘 출근할 때 이 폰에서 읽은 기압(3-5 내 높이). 이 폰에만 있다. */
- val checkInBaseline:FloorEstimate.Baseline?=null
+ val checkInBaseline:FloorEstimate.Baseline?=null,
+ /** 출근 뒤 기상청 관측소 기압 변화(지금 - 출근 때, hPa). 내 높이에서 날씨 변화를 뺄 때 쓴다. 모르면 null */
+ val weatherDriftHpa:Double?=null
 ) {
  fun riskDetail(id:String):WorkerRisk? {
   val detail=selectedRisk?.takeIf{it.id==id}

@@ -332,7 +332,7 @@ private fun recipientStatus(r:CallRecipient)=when{r.declinedAt!=null->"참여 �
 }
 @Composable private fun GoingToCall(c:WorkerCall,s:WorkerState,busy:Boolean,actions:WorkerActions,onRespond:(String,String?)->Unit){
  // 누구에게 가는지와 수락 시각은 시트 맨 위 한 줄에 있다(callSheetTitle). 내비 두 판이 첫 화면에 보이게 큰 제목을 없앴다.
- if((c.latitude!=null&&c.longitude!=null)||s.preview)IncidentDirections(c,s.preview,s.sitePlan,s.checkInBaseline,actions.locate,actions.map)
+ if((c.latitude!=null&&c.longitude!=null)||s.preview)IncidentDirections(c,s.preview,s.sitePlan,s.checkInBaseline,actions.locate,actions.map,s.weatherDriftHpa)
  else SmallNote("위치를 확인할 수 없어요. 구역 정보와 직접 연락으로 확인해 주세요.",amber=true)
  FlatCard(listOfNotNull("위치" to if(s.preview)"101동 (체험 · 가상)" else c.zone,c.heightLine?.let{"높이 추정" to it},"책임자" to if(s.preview)"체험이라 알리지 않음" else c.observationNotice?:c.recipients.firstOrNull{it.role=="foreman"}?.let(::recipientStatus)?:"알림 전달 확인 중"))
  s.foremanPhone?.let{phone->SLButton("반장님께 전화",{actions.phone(phone)},secondary=true,icon="phone")}

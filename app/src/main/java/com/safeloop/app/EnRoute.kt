@@ -29,7 +29,10 @@ data class SitePlan(val boundary: List<GeoPoint>, val zones: List<PlanZone>) {
 }
 
 /** 사고 폰 높이(서버 GET /incidents/:id/height). 출근한 곳보다 몇 m 위인지. status: ok · low_accuracy · too_wide · … */
-data class TargetHeight(val status: String, val centerM: Double?, val errorM: Double?) {
+/** 사고 폰의 날것 기압(서버가 그대로 넘겨줌). 사고 때 값과 출근 때 값. 두 폰 기압을 직접 견줄 때 쓴다. */
+data class PairReading(val incident: FloorEstimate.Baseline, val checkIn: FloorEstimate.Baseline?)
+
+data class TargetHeight(val status: String, val centerM: Double?, val errorM: Double?, val pair: PairReading? = null) {
     val usable get() = (status == "ok" || status == "low_accuracy") && centerM != null && errorM != null
     val height get() = if (usable) FloorEstimate.Height(centerM!!, errorM!!) else null
 }
@@ -56,6 +59,17 @@ fun parseSitePlan(raw: Any?): SitePlan? {
         )
     }.orEmpty()
     return SitePlan(points(map["boundary"]), zones).takeUnless { it.isEmpty }
+}
+
+fun parsePair(raw: Map<String, Any?>?): PairReading? {
+    fun base(m: Any?): FloorEstimate.Baseline? {
+        val o = m as? Map<*, *> ?: return null
+        val hpa = (o["hpa"] as? Number)?.toDouble() ?: return null
+        val at = (o["at"] as? String)?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return null
+        return FloorEstimate.Baseline(hpa, at)
+    }
+    val incident = base(raw?.get("incident")) ?: return null
+    return PairReading(incident, base(raw?.get("checkIn")))
 }
 
 fun parseTargetHeight(raw: Map<String, Any?>): TargetHeight? {
@@ -196,11 +210,46 @@ object EnRouteHeight {
     /** 두 사람이 출근한 곳의 높이가 같다는 가정에 둔 여유(m) */
     const val SAME_CHECK_IN_M = 1.0
 
-    /** 출근할 때 맞춘 내 기압 기준으로 본 내 높이(출근한 곳보다 m). 사고 폰 높이와 같은 기준이다. */
-    fun mine(checkIn: FloorEstimate.Baseline?, nowHpa: Double?, now: Long): FloorEstimate.Height? {
+    /** 기상청 기준값으로 날씨 변화를 뺐을 때 남는 오차(m). 관측소 값 0.1hPa 단위와 거리 차이를 감안했다. */
+    const val KMA_REF_M = 1.0
+    /** 두 폰이 이보다 오래 떨어져 출근했으면 출근 때 기압으로 센서 차이를 맞추지 않는다 */
+    const val PAIR_CHECK_IN_GAP_MS = 30 * 60_000L
+
+    /**
+     * 출근할 때 맞춘 내 기압 기준으로 본 내 높이(출근한 곳보다 m). 사고 폰 높이와 같은 기준이다.
+     * weatherDriftHpa: 출근 뒤 기상청 관측소 기압이 바뀐 양(지금 - 출근 때). 있으면 날씨 변화를 빼서 오차가 시간에 따라 커지지 않는다.
+     */
+    fun mine(checkIn: FloorEstimate.Baseline?, nowHpa: Double?, now: Long, weatherDriftHpa: Double? = null): FloorEstimate.Height? {
         if (checkIn == null || nowHpa == null) return null
         val h = FloorEstimate.aboveBaseline(checkIn, nowHpa, now) ?: return null
-        return FloorEstimate.Height(h.centerM - FloorEstimate.BASELINE_PHONE_M, h.errorM)
+        if (weatherDriftHpa == null || !weatherDriftHpa.isFinite()) return FloorEstimate.Height(h.centerM - FloorEstimate.BASELINE_PHONE_M, h.errorM)
+        val hours = (now - checkIn.at).coerceAtLeast(0L) / 3_600_000.0
+        return FloorEstimate.Height(h.centerM - FloorEstimate.BASELINE_PHONE_M + weatherDriftHpa * FloorEstimate.HPA_M,
+            FloorEstimate.SINGLE_SENSOR_M + KMA_REF_M + FloorEstimate.DRIFT_M_PER_H * hours)
+    }
+
+    /**
+     * 두 폰 기압을 직접 견준 높이 차이(사고 폰이 나보다 위면 +). 기상청 없이도 된다.
+     * 폰마다 다른 센서 차이는 두 사람이 비슷한 때 같은 곳에서 출근하며 잰 기압으로 맞춘다(출근한 곳 높이가 같다는 가정).
+     * 사고 때와 지금 사이의 날씨 변화는 모르므로 그 시간만큼 오차를 키운다.
+     */
+    fun direct(pair: PairReading?, myCheckIn: FloorEstimate.Baseline?, myNowHpa: Double?, now: Long): FloorEstimate.Height? {
+        val sub = pair?.checkIn ?: return null
+        if (myCheckIn == null || myNowHpa == null || !myNowHpa.isFinite()) return null
+        val gap = kotlin.math.abs(sub.at - myCheckIn.at)
+        if (gap > PAIR_CHECK_IN_GAP_MS) return null
+        val center = ((myNowHpa - pair.incident.hpa) + (sub.hpa - myCheckIn.hpa)) * FloorEstimate.HPA_M
+        val hours = (kotlin.math.abs(now - pair.incident.at) + gap) / 3_600_000.0
+        return FloorEstimate.Height(center, 2 * FloorEstimate.SINGLE_SENSOR_M + SAME_CHECK_IN_M + FloorEstimate.WEATHER_M_PER_H * hours)
+    }
+
+    /** 여러 추정을 오차가 작은 쪽에 무게를 두어 합친다. 없으면 null */
+    fun fuse(all: List<FloorEstimate.Height>): FloorEstimate.Height? {
+        val ok = all.filter { it.centerM.isFinite() && it.errorM.isFinite() && it.errorM > 0 }
+        if (ok.isEmpty()) return null
+        if (ok.size == 1) return ok[0]
+        val w = ok.map { 1.0 / (it.errorM * it.errorM) }
+        return FloorEstimate.Height(ok.indices.sumOf { ok[it].centerM * w[it] } / w.sum(), 1.0 / kotlin.math.sqrt(w.sum()))
     }
 
     /** 사고 폰이 나보다 얼마나 위에 있는지. 양수면 위 */

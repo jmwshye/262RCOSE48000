@@ -75,6 +75,7 @@ fun IncidentDirections(
     checkIn: FloorEstimate.Baseline?,
     locate: ((Location?) -> Unit) -> Unit,
     onMap: (Double, Double) -> Unit,
+    weatherDriftHpa: Double? = null,
 ) {
     if (preview) { DemoDirections(call); return }
     val context = LocalContext.current
@@ -105,7 +106,8 @@ fun IncidentDirections(
             me = here?.let { GeoPoint(it.latitude, it.longitude) }, myAccuracyM = here?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(),
             fixAt = (here?.elapsedRealtimeNanos ?: 0L) / 1_000_000L, heading = heading, zoneText = call.zone,
             targetHeight = call.targetHeight, heightLine = call.heightLine,
-            mine = EnRouteHeight.mine(checkIn, pressure, now),
+            mine = EnRouteHeight.mine(checkIn, pressure, now, weatherDriftHpa),
+            pairDiff = EnRouteHeight.direct(call.targetHeight?.pair, checkIn, pressure, now),
             climbM = EnRouteHeight.climb(acceptHpa?.let { FloorEstimate.Baseline(it, 0L) }, pressure),
             virtual = false, ble = ble,
             waiting = when {
@@ -171,6 +173,8 @@ private data class EnRouteModel(
     val targetHeight: TargetHeight?,
     val heightLine: String?,
     val mine: FloorEstimate.Height?,
+    /** 두 폰 기압을 직접 견준 높이 차이(기상청 없이). 없으면 null */
+    val pairDiff: FloorEstimate.Height? = null,
     val climbM: Double?,
     val virtual: Boolean,
     val waiting: String?,
@@ -415,7 +419,8 @@ private fun centroid(points: List<Pt>) = Pt(points.sumOf { it.e } / points.size,
  */
 @Composable
 private fun SidePanel(zone: PlanZone, open: Boolean, m: EnRouteModel, sectionHeight: Dp) {
-    val target = m.targetHeight?.height
+    // 기상청 추정이 없으면 두 폰 직접 비교로 동료 폰 높이를 놓는다(내 높이 + 차이).
+    val target = m.targetHeight?.height ?: m.pairDiff?.let { p -> m.mine?.let { FloorEstimate.Height(it.centerM + p.centerM, p.errorM) } }
     if (!open) {
         // 동에 들어가기 전: 두 줄. 단면은 들어가면 펼친다.
         SLCard {
@@ -425,7 +430,9 @@ private fun SidePanel(zone: PlanZone, open: Boolean, m: EnRouteModel, sectionHei
         return
     }
     val mine = m.mine
-    val diff = if (target != null && mine != null) EnRouteHeight.diff(target, mine) else null
+    // 기상청 기준 차이와 두 폰 직접 차이를 함께 쓴다(12/13). 둘 다 있으면 오차가 작은 쪽에 무게를 둔다.
+    val viaKma = m.targetHeight?.height?.let { t -> mine?.let { EnRouteHeight.diff(t, it) } }
+    val diff = EnRouteHeight.fuse(listOfNotNull(viaKma, m.pairDiff))
     val instruction = diff?.let(EnRouteHeight::instruction)
     SLCard {
         PanelHead("옆에서 본 ${zone.name}", null)

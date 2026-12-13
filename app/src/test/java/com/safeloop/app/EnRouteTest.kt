@@ -151,4 +151,39 @@ class EnRouteTest {
         assertTrue(EnRouteDemo.at(22_000).accuracyM > 60)
         assertEquals(EnRouteDemo.at(1_000), EnRouteDemo.at(1_000))
     }
+
+    // 12/13: 기상청 + 두 폰 직접 비교
+    private val t0 = 1_800_000_000_000L
+    private fun b(hpa: Double, at: Long) = FloorEstimate.Baseline(hpa, at)
+
+    @Test fun directPairCancelsSensorOffsetAndFindsHeight() {
+        // 두 폰은 같은 곳·같은 때 출근. 사고 폰 센서가 0.8hPa 높게 읽는다. 사고 폰이 1.5m 위 → 기압 약 0.18hPa 낮음.
+        val pair = PairReading(incident = b(1013.0 + 0.8 - 1.5 / FloorEstimate.HPA_M, t0 + 60_000), checkIn = b(1013.0 + 0.8, t0))
+        val d = EnRouteHeight.direct(pair, b(1013.0, t0), 1013.0, t0 + 120_000)!!
+        assertEquals(1.5, d.centerM, 0.05)
+        assertTrue(d.errorM < 3.0)
+    }
+
+    @Test fun directPairNeedsCloseCheckIns() {
+        val pair = PairReading(b(1012.0, t0), b(1013.0, t0))
+        assertNull(EnRouteHeight.direct(pair, b(1013.0, t0 + 2 * 3_600_000), 1013.0, t0))
+        assertNull(EnRouteHeight.direct(PairReading(b(1012.0, t0), null), b(1013.0, t0), 1013.0, t0))
+    }
+
+    @Test fun weatherDriftRemovedFromMyHeight() {
+        // 출근 뒤 3시간, 날씨로 기압이 1hPa 떨어졌고 나는 그대로 → 보정하면 높이 약 0
+        val raw = EnRouteHeight.mine(b(1013.0, t0), 1012.0, t0 + 3 * 3_600_000)!!
+        val fixed = EnRouteHeight.mine(b(1013.0, t0), 1012.0, t0 + 3 * 3_600_000, weatherDriftHpa = -1.0)!!
+        assertTrue(raw.centerM > 7.0)
+        assertEquals(0.0, fixed.centerM + FloorEstimate.BASELINE_PHONE_M - FloorEstimate.BASELINE_PHONE_M, 0.3)
+        assertTrue(fixed.errorM < raw.errorM)
+    }
+
+    @Test fun fuseLeansOnTheTighterEstimate() {
+        val f = EnRouteHeight.fuse(listOf(FloorEstimate.Height(10.0, 1.0), FloorEstimate.Height(0.0, 10.0)))!!
+        assertTrue(f.centerM > 9.0)
+        assertTrue(f.errorM <= 1.0)
+        assertNull(EnRouteHeight.fuse(emptyList()))
+        assertEquals(3.0, EnRouteHeight.fuse(listOf(FloorEstimate.Height(3.0, 2.0)))!!.centerM, 0.0)
+    }
 }
