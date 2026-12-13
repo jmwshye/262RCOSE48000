@@ -320,7 +320,7 @@ internal fun selfCheckNote(remaining:Long,preview:Boolean,connected:Boolean)=whe
   BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
    FitTimerColumn(constraints.maxHeight,Modifier.verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,top=SELF_TOP,bottom=SELF_BOTTOM)){
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){SLPill("시스템이 추정",amber=true,estimate=true);if(preview)SLPill("체험 모드",amber=true)}
-    Text("강한 충격이\n감지됐어요",fontSize=28.sp,lineHeight=36.sp,fontWeight=FontWeight.Bold,color=Ink)
+    Text("강한 충격이 감지됐어요",fontSize=24.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,color=Ink)
     Text("안전 상태를 확인해 주세요.",fontSize=16.sp,color=Muted)
     TimerRing(remaining,Modifier.layoutId(SELF_CHECK_TIMER).testTag(SELF_CHECK_TIMER))
     Text(selfCheckNote(remaining,preview,connected),Modifier.fillMaxWidth(),fontSize=14.sp,lineHeight=22.sp,color=Muted,textAlign=androidx.compose.ui.text.style.TextAlign.Center)

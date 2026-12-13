@@ -54,7 +54,7 @@ data class WorkerActions(
 @Composable fun HomePage(s:WorkerState,now:()->Long={System.currentTimeMillis()},onSheet:(String)->Unit={},onPage:(WorkerPage)->Unit={},onMonitoring:(Boolean)->Unit={},onLocation:()->Unit={},skippedTasks:Boolean=false,onSkip:()->Unit={},pinned:Boolean=false,highRiskCheck:Boolean=false){
  s.activeCalls.forEach{CallSummary(it,s.uid){onSheet("call:${it.id}")}}
  when{
-  s.loadingToday->{PageHeading(dateLabel(),"${s.name} 님의\n오늘 기록을 불러오고 있어요");SmallNote("잠시만 기다려 주세요. 연결되지 않으면 이 폰에 먼저 저장하고 출근할 수 있어요.")}
+  s.loadingToday->{PageHeading(dateLabel(),"${s.name} 님의 오늘 기록을 불러오고 있어요");SmallNote("잠시만 기다려 주세요. 연결되지 않으면 이 폰에 먼저 저장하고 출근할 수 있어요.")}
   s.todayShift==null->TodayBeforeWork(s,onSheet,onLocation)
   s.currentShift==null->TodayAfterWork(s,onSheet)
   s.staleShift(now())->TodayStaleShift(s,now)
@@ -111,20 +111,19 @@ private fun showsTasks(s:WorkerState,skipped:Boolean)=s.currentShift!=null&&!(s.
  val checksDone=s.checkCount==3
  val current=todayCurrentTask(s)
  // 12/12 개편(DESIGN.md 13장): 맨 위에 지금 할 일 판 하나. 판에는 버튼이 없고, 시작은 아래 고정 큰 버튼 하나다(F8).
- Text("${clockText(s.todayShift?.start)} 출근했어요",fontSize=15.sp,fontWeight=FontWeight.Bold,color=Muted)
+ // 12/12: 출근 시각과 감시 상태는 한 줄 상태 표시로 줄이고 화면은 지금 할 일에 쓴다.
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){Text("${clockText(s.todayShift?.start)} 출근",fontSize=15.sp,fontWeight=FontWeight.Bold,color=Muted);Spacer(Modifier.weight(1f));if(s.monitoring)SLPill("움직임 감시 켜짐",fact=true,small=true)}
  val total=if(s.soloForeman())1 else 2
  val done=(if(checksDone)1 else 0)+(if(!s.soloForeman()&&(s.peerChecked||s.peerUnavailable()))1 else 0)
  when{
   // 감시가 꺼져 있으면 그것이 지금 할 일이다. 큰 버튼도 감시 켜기 하나(12/10).
   !s.monitoring&&!s.preview->TodayFocus("움직임 감시가 꺼져 있어요","꺼져 있으면 넘어져도 동료에게 알리지 못해요. 아래 버튼으로 켜요.",total,done,warn=true)
-  current=="peer"->TodayFocus("${s.buddyName.ifBlank{"안전 동료"}} 님과\n서로 찍어 주세요","안전모와 안전대가 보이게 찍어요. 고칠 게 보이면 고친 뒤 찍어요.",total,done)
-  current=="checklist"->TodayFocus("작업 전 3가지를\n확인해 주세요","한 화면에 하나씩 물어볼게요.",total,done)
-  else->TodayFocus("오늘 할 일이\n${total-done}가지 남았어요","아래 목록에서 골라 주세요.",total,done)
+  current=="peer"->TodayFocus("${s.buddyName.ifBlank{"안전 동료"}} 님과 서로 찍어 주세요","안전모와 안전대가 보이게 찍어요. 고칠 게 보이면 고친 뒤 찍어요.",total,done)
+  current=="checklist"->TodayFocus("작업 전 3가지를 확인해 주세요","",total,done)
+  else->TodayFocus("오늘 할 일이 ${total-done}가지 남았어요","",total,done)
  }
  // 할 일을 하는 동안에도 넘어짐 감지는 돌아야 한다.
- if(s.monitoring)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){SLPill("움직임 감시 켜짐",fact=true);Text("폰은 몸에 지니고 일해요",fontSize=14.sp,color=Ink)}
 
- Text("오늘 할 일",fontSize=17.sp,fontWeight=FontWeight.Bold,color=Ink,modifier=Modifier.padding(top=6.dp))
  SLCard{
   TaskRow("1. 작업 전 3가지 확인",listOfNotNull("${s.checkCount} / 3 확인",s.checkIssueText()).joinToString(" · "),checksDone,onOpen("checklist"),current=current=="checklist")
   if(!s.soloForeman()){
@@ -149,9 +148,9 @@ private fun showsTasks(s:WorkerState,skipped:Boolean)=s.currentShift!=null&&!(s.
  */
 @Composable internal fun TodayFocus(title:String,detail:String,total:Int,done:Int,warn:Boolean=false){
  val ink=if(warn)Ink else Color.White
- Column(Modifier.fillMaxWidth().background(if(warn)WarningYellow else Brand,SignShape).padding(start=16.dp,end=16.dp,top=16.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+ Column(Modifier.fillMaxWidth().background(if(warn)WarningYellow else Brand,SignShape).padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Text(title.oneLine(),fontSize=HeadSize,lineHeight=HeadLine,fontWeight=FontWeight.Bold,color=ink,letterSpacing=(-.4).sp)
-  Text(detail,fontSize=16.sp,lineHeight=24.sp,color=ink)
+  if(detail.isNotBlank())Text(detail,fontSize=15.sp,lineHeight=22.sp,color=ink)
   Row(Modifier.fillMaxWidth().padding(top=4.dp).semantics(mergeDescendants=true){contentDescription="오늘 할 일 ${total}개 중 ${done}개 했어요"},horizontalArrangement=Arrangement.spacedBy(6.dp)){
    repeat(total){i->Box(Modifier.weight(1f).height(8.dp).background(if(i<done)(if(warn)Ink else WarningYellow) else ink.copy(alpha=if(warn)0.18f else 0.3f),RoundedCornerShape(2.dp)))}
   }
@@ -196,9 +195,9 @@ internal fun durationText(start:Long,end:Long):String{val minutes=((end-start)/6
  when(kind){
   0->SLCard(color=PaleAmber){Text("기기 미휴대",fontSize=HeadSize,fontWeight=FontWeight.Bold,color=Ink);Text("지금은 움직임을 감지할 수 없어요.",fontSize=16.sp,color=Ink);SLButton("휴대 중이에요",{onSheet("carried")})}
   // [시안] 고위험 작업 중도 같은 초록 안전 표지판. 끝내기는 판 위의 흰 보조 버튼.
-  1->SafetySign("고위험 작업 중 · 움직임 감시 켜짐","${highRiskLabel(s.highRiskTask)}\n진행 중이에요","${clockText(s.highRiskStartedAt)} 시작"){SLButton("고위험 작업 끝내기",{onSheet("high-risk")},secondary=true)}
+  1->SafetySign("고위험 작업 중 · 움직임 감시 켜짐","${highRiskLabel(s.highRiskTask)} 진행 중이에요","${clockText(s.highRiskStartedAt)} 시작"){SLButton("고위험 작업 끝내기",{onSheet("high-risk")},secondary=true)}
   // [시안] 안전 상태 표지판: 초록 판에 흰 글자. 판 색이 이미 "켜짐"을 말하므로 상태 알약은 뺐다.
-  2->SafetySign("움직임 감시 켜짐","폰은 주머니에\n넣어 두세요","화면이 꺼져 있어도 움직임을 지켜봐요.")
+  2->SafetySign("움직임 감시 켜짐","폰은 주머니에 넣어 두세요","화면이 꺼져 있어도 움직임을 지켜봐요.")
   else->SLCard(color=PaleAmber){Text("움직임 감시가 꺼져 있어요",fontSize=21.sp,fontWeight=FontWeight.Bold,color=Ink);Text("켜면 강한 충격 뒤 움직임이 줄었을 때 본인 확인을 요청해요. 사고로 단정하지 않아요.",fontSize=15.sp,lineHeight=23.sp,color=Ink);SLButton("감시 켜기",{onMonitoring(true)},icon="activity")}
  }}
  val next=s.prompts.firstOrNull{it.state=="scheduled"}
@@ -236,7 +235,7 @@ internal fun durationText(start:Long,end:Long):String{val minutes=((end-start)/6
  val shift=s.todayShift!!
  val end=shift.end?:shift.start
  val multiDay=multiDayShift(shift.start,end)
- PageHeading(dateLabel(),if(multiDay)"퇴근을\n기록했어요" else "오늘도\n수고했어요")
+ PageHeading(dateLabel(),if(multiDay)"퇴근을 기록했어요" else "오늘도 수고했어요")
  SLCard{
   Text(shiftSpanText(shift.start,end),fontSize=14.sp,fontWeight=FontWeight.Bold,color=Muted)
   Text(durationText(shift.start,end),fontSize=30.sp,fontWeight=FontWeight.Bold,color=Ink)
@@ -276,14 +275,14 @@ fun callStatus(c:WorkerCall,uid:String)=if(c.serverStatus=="unanswered")"수락�
   val reduce=reduceMotion()
   AnimatedContent(step,Modifier.fillMaxWidth(),transitionSpec={if(reduce)EnterTransition.None togetherWith ExitTransition.None else{val dir=if(targetState>initialState)1 else -1;(slideInHorizontally(tween(Motion.PAGE,easing=EaseOut)){dir*it/10}+fadeIn(tween(Motion.PAGE,easing=EaseOut)))togetherWith(slideOutHorizontally(tween(Motion.EXIT)){-dir*it/10}+fadeOut(tween(Motion.EXIT)))}},label="report-step"){i->
    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(14.dp)){when(i){
-    0->{ScreenHead("발견한 위험을\n알려 주세요")
+    0->{ScreenHead("발견한 위험을 알려 주세요")
      val kinds=listOf("추락","넘어짐","충돌","감전","기타")
      Column(Modifier.selectableGroup(),verticalArrangement=Arrangement.spacedBy(8.dp)){kinds.chunked(2).forEach{pair->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){pair.forEach{k->KindTile(k,d.category==k,Modifier.weight(1f)){d.category=k}};if(pair.size==1)Spacer(Modifier.weight(1f))}}}
      VoiceReportButton{spoken->val heard=parseRiskSpeech(spoken);d.category=heard.category;heard.zone?.let{d.zone=it};d.note=heard.note}}
-    1->{ScreenHead("위험한 곳을\n찍어 주세요")
+    1->{ScreenHead("위험한 곳을 찍어 주세요")
      PhotoCapture(d.photo,"위험 요소를 찍어요","사람이 아니라 위험한 곳만 찍어요"){actions.capture("risk_before","new")}
      if(d.photo==null)Text("찍기 어려우면 사진 없이 보내도 돼요.",fontSize=15.sp,lineHeight=22.sp,color=Muted)}
-    else->{ScreenHead("어디인지\n알려 주세요")
+    else->{ScreenHead("어디인지 알려 주세요")
      SLField("위치",d.zone,{d.zone=it},"예: 101동 1층 동측 개구부")
      if(d.note.isNotBlank())SLField("들은 내용 · 고칠 게 있으면 고쳐 주세요",d.note,{d.note=it},singleLine=false)
      SLCard{SettingSwitch("이름 숨기기",d.anonymous,{d.anonymous=it},detail="사업주에게 신고자가 보이지 않아요")}}

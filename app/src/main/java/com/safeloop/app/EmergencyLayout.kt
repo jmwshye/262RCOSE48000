@@ -133,9 +133,9 @@ fun incomingWording(c: WorkerCall): IncomingWording {
     val name = c.subjectName
     val safety = "내 안전을 먼저 확보하세요."
     return when (c.workerResponse) {
-        "help_needed" -> IncomingWording("$name 님이\n도움을 요청했어요", "$name 님이 도움을 요청했어요. $safety", "본인이 도움 요청", true)
-        "okay" -> IncomingWording("$name 님이\n괜찮다고 응답했어요", "$name 님이 괜찮다고 응답했어요. $safety", "본인이 괜찮다고 응답", true)
-        else -> IncomingWording("$name 님이\n응답하지 않아요", "$name 님이 응답하지 않아요. $safety", "시스템이 추정", false)
+        "help_needed" -> IncomingWording("$name 님이 도움을 요청했어요", "$name 님이 도움을 요청했어요. $safety", "본인이 도움 요청", true)
+        "okay" -> IncomingWording("$name 님이 괜찮다고 응답했어요", "$name 님이 괜찮다고 응답했어요. $safety", "본인이 괜찮다고 응답", true)
+        else -> IncomingWording("$name 님이 응답하지 않아요", "$name 님이 응답하지 않아요. $safety", "시스템이 추정", false)
     }
 }
 
