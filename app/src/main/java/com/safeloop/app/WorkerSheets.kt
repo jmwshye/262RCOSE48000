@@ -256,14 +256,13 @@ internal fun checklistNextLabel(values:List<String>,step:Int)=when{
 private val WrapUpSaver=listSaver<WrapUpChoice,String>({listOf(it.reason,it.photo.orEmpty())},{WrapUpChoice(it[0],it[1].ifEmpty{null})})
 @Composable fun rememberWrapUp(callId:String)=rememberSaveable(callId,saver=WrapUpSaver){WrapUpChoice()}
 @Composable private fun CallingPeers(c:WorkerCall,s:WorkerState,now:Long,busy:Boolean,onDial:()->Unit,onPhone:(String)->Unit,onFailed:()->Unit,onRecord:()->Unit,onRespond:(String,String?)->Unit){
- // 본인이 답했으면 사람이 확인한 표시, 무응답이면 시스템 추정 `안전 미확인`(U29).
- callingStatus(c)?.let{SLPill(it,fact=true,danger=c.workerResponse=="help_needed")}?:SLPill("안전 미확인",amber=true,estimate=true)
  // 촬영 중임을 알리고 바로 끌 수 있어야 하므로 맨 위에 둔다.
  if(SituationRecorder.active){SLPill("영상 녹화 중 · 소리 없음",danger=true);GhostButton("녹화 끄기",{SituationRecorder.stop()})}
  if(SituationRecorder.skipped==c.id)SmallNote("카메라 권한이 없어 상황 녹화를 하지 않았어요.",amber=true)
  if(SafetyAlarm.beaconOn)GhostButton("사이렌·손전등 끄기",{SafetyAlarm.stop()})
  val (title,lead)=callingHeadline(c,s.preview)
- ScreenHead(title,lead)
+ // 본인이 답했으면 사람이 확인한 표시, 무응답이면 시스템 추정 `안전 미확인`(U29). 제목과 같은 줄에 둔다(12/14).
+ ScreenHead(title,lead){callingStatus(c)?.let{SLPill(it,fact=true,danger=c.workerResponse=="help_needed",small=true)}?:SLPill("안전 미확인",amber=true,estimate=true,small=true)}
  if(c.responsePending)SmallNote(if(c.workerResponse=="okay")"연결되지 않아 '괜찮아요'를 아직 보내지 못했어요. 연결되면 바로 보내요." else "연결되지 않아 도움 요청을 아직 보내지 못했어요. 연결되면 바로 보내요. 급하면 119를 누르세요.",amber=true)
  FlatBox{
   if(s.preview){CallRow(s.buddyName,"안전 동료","체험");HorizontalDivider(color=Line);CallRow("반장님","현장 책임자 · 함께 알림","체험");HorizontalDivider(color=Line);val wait=((c.deadline+30_000-now+999)/1000).coerceAtLeast(0);CallRow("주변 동료",c.zone,if(wait>0)"${wait}초 뒤" else "체험")}
@@ -339,10 +338,10 @@ private fun recipientStatus(r:CallRecipient)=when{r.declinedAt!=null->"참여 �
 }
 @Composable private fun ArrivedAtCall(c:WorkerCall,busy:Boolean,onDial:()->Unit,onRespond:(String,String?)->Unit){
  var condition by rememberSaveable(c.id){mutableStateOf("")}
- SLButton("119 전화",onDial,Modifier.dialButton(),color=Danger,large=true,icon="phone")
  ScreenHead("${c.subjectName} 님의 상태를 확인해요")
  listOf("unconscious" to "의식이 없어요","immobile" to "움직일 수 없어요","conscious" to "의식은 있어요","appears_safe" to "괜찮아 보여요").forEach{(value,label)->RadioRow(label,condition==value){condition=value}}
- SLButton("반장님께 상태 알리기",{onRespond("observe:$condition",null)},enabled=!busy&&condition.isNotEmpty())
+ // 다른 긴급 단계처럼 한 줄을 반으로: 왼쪽 119, 오른쪽 주 버튼(12/14).
+ DialAndAction(onDial){SLButton("반장님께 알리기",{onRespond("observe:$condition",null)},enabled=!busy&&condition.isNotEmpty())}
  NoteText("지금은 사진을 찍지 않아도 돼요. 상태 확인과 119가 먼저예요.")
 }
 // 3-7 아래 고정. 사유를 고른 뒤 선택 사항인 사진 칸을 두 번 넘겨야 버튼이 보였다.
@@ -351,8 +350,7 @@ private fun recipientStatus(r:CallRecipient)=when{r.declinedAt!=null->"참여 �
 }
 @Composable private fun WrapUpCall(c:WorkerCall,wrap:WrapUpChoice,actions:WorkerActions){
  val reason=wrap.reason; val photo=wrap.photo
- SLPill("사람이 확인",fact=true)
- ScreenHead("대응을 마무리해요")
+ ScreenHead("대응을 마무리해요"){SLPill("사람이 확인",fact=true,small=true)}
  FlatCard(listOf("도착" to clockText(c.arrivedAt),"119 전화 화면 열림" to (c.dialTimes.lastOrNull()?.let(::clockText)?:"기록 없음"),"반장님 알림" to (c.observationNotice?:"전달 미확인")))
  listOf("onsite_action_completed" to "현장 조치 완료","no_help_needed" to "도움 불필요 확인","handoff_confirmed" to "구조대·반장에게 인계").forEach{(value,label)->RadioRow(label,reason==value){wrap.reason=value}}
  SLCard{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("현장 사진",fontSize=17.sp,fontWeight=FontWeight.Bold,color=Ink);SLPill("선택",neutral=true)};PhotoCapture(photo,"사고 지점을 찍어요","사람이 아니라 사고 지점과 설비를 찍어요."){actions.capture("scene",c.id)};NoteText("상황이 안정된 뒤에만 찍어요.")}
@@ -430,7 +428,7 @@ internal fun observationLabel(value:String)=mapOf("unconscious" to "의식 없�
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(wageLabel(multiDay),fontSize=14.sp,color=Muted);Text(if(shift.wageKnown)"${moneyText(shift.wage)}원" else "미입력",fontSize=22.sp,fontWeight=FontWeight.Bold,color=Ink)}
   Text("실제 지급액과 다를 수 있어요.",fontSize=14.sp,color=Muted)
  }
- if(multiDay)SmallNote("출근한 지 하루가 넘었어요. 실제로 일한 시간과 다르면 퇴근한 뒤 기록 탭에서 정정을 요청해 주세요.",amber=true)
+ if(multiDay)SmallNote("출근 24시간이 지났어요. 다르면 퇴근 뒤 기록에서 정정해요.",amber=true)
  SLCard{
   Text("오늘 한 일",fontSize=17.sp,fontWeight=FontWeight.Bold,color=Ink)
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){if(s.checkCount==3&&s.checkIssueText()!=null)SLPill("3가지 확인 · ${s.checkIssueText()}",amber=true) else if(s.checkCount==3)SLPill("3가지 확인",fact=true) else SLPill("3가지 확인 ${s.checkCount}/3",neutral=true);if(s.peerChecked)SLPill("서로 찍기",fact=true) else if(!s.soloForeman())SLPill("서로 찍기 안 함",neutral=true)}

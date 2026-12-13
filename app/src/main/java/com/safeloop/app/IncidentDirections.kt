@@ -255,7 +255,7 @@ private fun EnRouteBody(m: EnRouteModel, sound: (@Composable (Float, Float) -> U
     TopView(
         f, plan, targetZone?.id, targetPt, m.targetAccuracyM, mePt, m.myAccuracyM, if (showDirection) m.heading else null, trail, showDirection,
         height = mapH, distance = distanceLabel,
-        notice = if (BleRange.nearArrival(m.ble)) "아주 가까워요. 도착했으면 아래 '도착했어요'를 눌러 주세요" else if (bleText != null && !distanceOk) "GPS 오차가 커서 블루투스 신호로 거리를 보여요" else m.waiting ?: if (!distanceOk && meters != null) "오차가 커서 거리·방향을 숨겼어요" else null,
+        notice = if (BleRange.nearArrival(m.ble)) "아주 가까워요. 도착했으면 아래 '도착했어요'를 눌러 주세요" else if (bleText != null) null else m.waiting ?: if (!distanceOk && meters != null) "오차가 커서 거리·방향을 숨겼어요" else null,
         direction = directionLabel, ahead = rel != null && Direction.ahead(rel), virtual = m.virtual, ble = m.ble,
     )
     if (targetZone != null) SidePanel(targetZone, open, m, sectionH.dp)
@@ -443,9 +443,10 @@ private fun SidePanel(zone: PlanZone, open: Boolean, m: EnRouteModel, sectionHei
                     EnRouteHeight.floorNote(diff, zone)?.let { Text(it, fontSize = 15.sp, lineHeight = 20.sp, color = Ink) }
                 }
                 target != null -> Text(m.heightLine?.let { "동료 폰: $it" } ?: "동료 폰 높이를 확인하는 중이에요", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
-                else -> Text("동료 폰 높이를 알 수 없어요 · 신고 구역 ${m.zoneText}", fontSize = 15.sp, color = Ink)
+                else -> Text("동료 폰 높이는 아직 몰라요", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
             }
-            val sub = listOfNotNull(m.climbM?.let { EnRouteHeight.climbText(it) }, "내 높이는 알 수 없어요".takeIf { instruction == null && mine == null && target != null })
+            // 수락한 곳과 같은 높이(0m)는 알릴 것이 없어 숨긴다(12/14).
+            val sub = listOfNotNull(m.climbM?.takeIf { kotlin.math.abs(it) >= 1.0 }?.let { EnRouteHeight.climbText(it) }, "내 높이는 알 수 없어요".takeIf { instruction == null && mine == null && target != null })
             if (sub.isNotEmpty()) Text(sub.joinToString(" · "), fontSize = 13.sp, color = Muted)
         }
         Section(zone, target, mine, sectionHeight, diff?.takeIf { instruction != null && instruction != "비슷한 높이예요" }?.let { "약 ${kotlin.math.abs(it.centerM).roundToInt()}m" })
