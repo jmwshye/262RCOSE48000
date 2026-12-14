@@ -18,7 +18,26 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
         private const val LOW_CANDIDATE_INTERVAL_MS = 400L
         private const val LOW_LOOKBACK_MS = 700L
         private const val LOW_MAX_GAP_MS = 100L
-        private const val RAW_HISTORY_MS = 5_000L
+        private const val RAW_HISTORY_MS = 6_000L
+
+        // 일어선 채 끝난 움직임 거르기. 충격 1.5~3초 뒤 폰의 긴 축(y)이 중력과 23도 안쪽으로 서 있으면
+        // 사람이 서 있거나 폰을 귀에 댄 것으로 보고 알리지 않는다. 충격이 4G 이상이면 그대로 알린다.
+        // 근거(공개 데이터 오프라인 재생, UMAFall 주머니 폰 50Hz, 현장 성능 아님): 넘어짐 뒤 |y| 최댓값 0.90,
+        // 오탐 46건 중 제자리 뛰기·전화 걸기·걷기 35건이 0.92 이상.
+        // 기준은 같은 데이터 전체를 보고 정했으므로 과적합일 수 있다. 다른 데이터와 실제 폰으로 다시 확인해야 한다.
+        const val UPRIGHT_COS = 0.92
+        const val UPRIGHT_OVERRIDE_G = 4.0
+        private const val UPRIGHT_FROM_MS = 1_500L
+        private const val UPRIGHT_MIN_SAMPLES = 10
+
+        // 눕는 자세로 바뀐 약한 넘어짐. 1.2G 이상 움직임 뒤 3초 중 절반 이상 정지, 1.5~3초는 90% 이상 정지,
+        // 폰 방향이 70도 넘게 바뀌고 폰이 누운 채(긴 축이 수평에서 30도 안쪽) 끝나면 알린다.
+        // 근거(공개 데이터 오프라인 재생, UMAFall, 현장 성능 아님): 놓친 넘어짐 37건은 충격이 1.0~2.0G로 약했지만
+        // 방향 변화 68~104도, 끝 자세 |y| 0.38 이하였다. 앉기·눕기는 정지와 방향 변화가 비슷해 오탐이 조금 는다.
+        const val LYING_TURN_COS = 0.342 // cos 70도
+        const val LYING_END_COS = 0.5 // 긴 축이 수평에서 30도 안쪽
+        private const val LYING_LATE_STILL = 0.9
+        private const val LYING_STILL = 0.5
     }
 
     private class Window(val start: Long, initialMagnitude: Double) {
@@ -71,7 +90,7 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
         if (!enhancedRules || !x.isFinite() || !y.isFinite() || !z.isFinite()) return
         if (rawSamples.lastOrNull()?.let { it.atMs >= at } == true) return
         rawSamples.addLast(PostureConfirmation.Sample(at, doubleArrayOf(x, y, z)))
-        while (rawSamples.first().atMs < at - RAW_HISTORY_MS || rawSamples.size > 1_500) {
+        while (rawSamples.first().atMs < at - RAW_HISTORY_MS || rawSamples.size > 2_000) {
             rawSamples.removeFirst()
         }
     }
@@ -111,7 +130,7 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
             return finish(completedWeak, at, "weak_impact")
         }
         val lowAlert = observeLowCandidates(at, previous, magnitude)
-        if (lowAlert != null) return finish(lowAlert, at, "low_acceleration")
+        if (lowAlert != null) return finish(lowAlert.first, at, lowAlert.second)
         return completedStrong?.let { finish(it, at, null) } ?: false
     }
 
@@ -129,7 +148,7 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
         return active.takeIf { at - it.start >= WATCH_MS }?.also { weak = null }
     }
 
-    private fun observeLowCandidates(at: Long, previous: Long?, magnitude: Double): Window? {
+    private fun observeLowCandidates(at: Long, previous: Long?, magnitude: Double): Pair<Window, String>? {
         for (candidate in lowCandidates) candidate.add(at, checkNotNull(previous), magnitude)
         while (lowCandidates.firstOrNull()?.let { at - it.start >= WATCH_MS } == true) {
             val candidate = lowCandidates.removeFirst()
@@ -137,7 +156,8 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
                 candidate.lateObserved >= MIN_LATE_OBSERVED_MS &&
                 candidate.lateStill.toDouble() / candidate.lateObserved >= 0.45 &&
                 hasLowAccelerationBefore(candidate.start)
-            ) return candidate
+            ) return candidate to "low_acceleration"
+            if (endsLying(candidate)) return candidate to "lying"
         }
         if (magnitude >= 1.2 * G && lastLowCandidateAt?.let { at - it < LOW_CANDIDATE_INTERVAL_MS } != true) {
             lowCandidates.addLast(Window(at, magnitude))
@@ -169,10 +189,46 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
             "peak=%.1fG detected=%b".format(java.util.Locale.ROOT, window.peak / 9.80665, reason != null) +
             (reason?.let { " reason=$it" } ?: "")
         if (reason == null) return false
+        if (endsUpright(window)) {
+            lastWindow = lastWindow!!.replace("detected=true", "detected=false") + " skipped=upright"
+            return false
+        }
         lastDetectedPeakG = window.peak / 9.80665
         cooldownUntil = at + COOLDOWN_MS
         clearCandidates()
         return true
+    }
+
+    /** 움직임 뒤 거의 멈췄고, 폰 방향이 크게 바뀌어 누운 채 끝나면 true. */
+    private fun endsLying(window: Window): Boolean {
+        if (!window.hasStillness(LYING_STILL) || window.lateObserved < MIN_LATE_OBSERVED_MS ||
+            window.lateStill.toDouble() / window.lateObserved < LYING_LATE_STILL
+        ) return false
+        val before = meanRaw(window.start - 2_500, window.start - 800) ?: return false
+        val after = meanRaw(window.start + UPRIGHT_FROM_MS, Long.MAX_VALUE) ?: return false
+        val turn = (0..2).sumOf { before[it] * after[it] }
+        return turn <= LYING_TURN_COS && kotlin.math.abs(after[1]) <= LYING_END_COS
+    }
+
+    /** 구간 원시 가속도 평균의 단위 벡터. 표본이 모자라면 null. */
+    private fun meanRaw(from: Long, to: Long): DoubleArray? {
+        val sum = DoubleArray(3)
+        var n = 0
+        for (sample in rawSamples) {
+            if (sample.atMs < from || sample.atMs >= to) continue
+            for (i in 0..2) sum[i] += sample.axes[i]
+            n++
+        }
+        val norm = sqrt(sum.sumOf { it * it })
+        if (n < UPRIGHT_MIN_SAMPLES || norm <= 0) return null
+        return DoubleArray(3) { sum[it] / norm }
+    }
+
+    /** 충격 뒤 폰이 곧게 서 있고(긴 축이 중력 방향) 충격이 아주 세지 않으면 true. 원시 가속도가 없으면 false. */
+    private fun endsUpright(window: Window): Boolean {
+        if (window.peak >= UPRIGHT_OVERRIDE_G * G) return false
+        val after = meanRaw(window.start + UPRIGHT_FROM_MS, Long.MAX_VALUE) ?: return false
+        return kotlin.math.abs(after[1]) >= UPRIGHT_COS
     }
 
     private fun clearCandidates() {

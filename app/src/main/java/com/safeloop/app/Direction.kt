@@ -133,5 +133,29 @@ object Direction {
         return ((previous + diff * (1 - keep)) % 360 + 360) % 360
     }
 
+    /** 나침반(자북 기준)을 지도(진북 기준)에 맞춘다. 한국은 편각이 약 -8~-9도(서편)다. */
+    fun trueHeading(magnetic: Float, declination: Float): Float = ((magnetic + declination) % 360 + 360) % 360
+
+    /** 걸을 때 GPS 진행 방향을 믿기 시작하는 속도(m/s)와, 다 믿는 속도 */
+    const val COURSE_MIN_SPEED = 0.9f
+    const val COURSE_FULL_SPEED = 1.8f
+    /** GPS 진행 방향을 쓸 수 있는 최대 위치 오차(m) */
+    const val COURSE_MAX_ACCURACY_M = 20f
+    /** 나침반과 GPS 진행 방향이 이보다 크게 다르면 옆걸음·뒷걸음으로 보고 섞지 않는다 */
+    const val COURSE_MAX_GAP_DEG = 75f
+
+    /**
+     * 나침반과 GPS 진행 방향을 섞는다. 공사장은 철근·철골 때문에 나침반이 쉽게 틀어지므로,
+     * 걷는 중이고 위치가 정확할 때는 GPS 진행 방향 쪽으로 당긴다(최대 70%). 그렇지 않으면 나침반을 그대로 쓴다.
+     */
+    fun fuseCourse(compass: Float?, course: Float?, speed: Float?, accuracyM: Float?): Float? {
+        if (course == null || speed == null || accuracyM == null || speed < COURSE_MIN_SPEED || accuracyM > COURSE_MAX_ACCURACY_M) return compass
+        if (compass == null) return if (speed >= COURSE_FULL_SPEED) (course % 360 + 360) % 360 else null
+        val gap = relative(course, compass)
+        if (abs(gap) > COURSE_MAX_GAP_DEG) return compass
+        val weight = 0.7f * ((speed - COURSE_MIN_SPEED) / (COURSE_FULL_SPEED - COURSE_MIN_SPEED)).coerceIn(0f, 1f)
+        return ((compass + gap * weight) % 360 + 360) % 360
+    }
+
     private fun roundTo(value: Int, step: Int) = ((value + step / 2) / step) * step
 }

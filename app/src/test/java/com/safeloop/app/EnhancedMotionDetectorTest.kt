@@ -64,4 +64,39 @@ class EnhancedMotionDetectorTest {
         detector.sample(1_000, 16.0, 0.0, 0.0)
         assertFalse((2_500L..5_500L step 20).any { detector.sample(it, 0.0, 0.0, 0.0) })
     }
+
+    /** 서 있는 폰(긴 축 y가 중력 방향)에서 시작해 [endAxes] 방향으로 끝나는 움직임. 1.0초에 [impact], 이후 정지. */
+    private fun replayPosture(impact: Double, endAxes: DoubleArray): Pair<List<Long>, String?> {
+        val detector = MotionDetector(enhancedRules = true)
+        val alerts = (0L..4_000L step 20).filter { time ->
+            if (time < 1_000) detector.recordRaw(time, 0.0, 9.81, 0.0)
+            else detector.recordRaw(time, endAxes[0], endAxes[1], endAxes[2])
+            detector.sample(time, if (time == 1_000L) impact else 0.0, 0.0, 0.0)
+        }
+        return alerts to detector.lastWindow
+    }
+
+    @Test fun phoneStillUprightAfterImpactIsNotAlerted() {
+        // 전화를 귀에 대거나 제자리에서 뛴 뒤처럼 폰이 서 있으면 알리지 않는다.
+        val (alerts, window) = replayPosture(21.0, doubleArrayOf(0.0, 9.81, 0.0))
+        assertTrue(alerts.isEmpty())
+        assertTrue(window!!.contains("skipped=upright"))
+    }
+
+    @Test fun severeImpactIsAlertedEvenWhenPhoneEndsUpright() {
+        val (alerts, _) = replayPosture(45.0, doubleArrayOf(0.0, 9.81, 0.0))
+        assertEquals(listOf(4_000L), alerts)
+    }
+
+    @Test fun softFallEndingLyingIsAlerted() {
+        // 1.3G 약한 충격이라도 폰이 누운 채 멈추면 알린다.
+        val (alerts, window) = replayPosture(13.0, doubleArrayOf(0.0, 0.0, 9.81))
+        assertEquals(listOf(4_000L), alerts)
+        assertEquals("lying", window!!.substringAfter("reason="))
+    }
+
+    @Test fun softMovementEndingUprightIsNotAlerted() {
+        val (alerts, _) = replayPosture(13.0, doubleArrayOf(0.0, 9.81, 0.0))
+        assertTrue(alerts.isEmpty())
+    }
 }

@@ -3,6 +3,7 @@ package com.safeloop.app
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -87,7 +88,11 @@ fun IncidentDirections(
     LaunchedEffect(call.id) { locate { first = it; failed = it == null; granted = hasLocation(context) } }
     val live by rememberLiveLocation(granted)
     val here = live ?: first
-    val heading by rememberHeading()
+    val compass by rememberHeading(here)
+    // 걷는 중이면 GPS 진행 방향을 섞는다. 2초 넘게 지난 위치의 진행 방향은 쓰지 않는다.
+    val fresh = here?.takeIf { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < 3_000_000_000L }
+    val heading = Direction.fuseCourse(compass, fresh?.takeIf { it.hasBearing() }?.bearing, fresh?.takeIf { it.hasSpeed() }?.speed,
+        fresh?.takeIf { it.hasAccuracy() }?.accuracy)
     val pressure by rememberPressure()
     val ble by rememberBleRange(call.id)
     // 수락한 뒤 처음 읽은 기압. 몇 분 사이의 오르내림은 날씨 영향이 거의 없어 "수락 뒤 몇 m 올라왔는지"를 믿을 만하게 보여 준다.
@@ -620,11 +625,19 @@ private fun rememberLiveLocation(granted: Boolean): State<Location?> {
     return location
 }
 
-/** 폰이 가리키는 방향(북쪽 0°). 세워 들면 카메라 쪽 방향으로 바꿔 읽는다. 나침반이 없으면 null */
+/**
+ * 폰이 가리키는 방향(진북 0°). 세워 들면 카메라 쪽 방향으로 바꿔 읽는다.
+ * 내 위치를 알면 자북을 진북으로 고친다(지도는 진북 기준). 나침반이 없으면 null
+ */
 @Composable
-private fun rememberHeading(): State<Float?> {
+private fun rememberHeading(here: Location?): State<Float?> {
     val context = LocalContext.current
     val heading = remember { mutableStateOf<Float?>(null) }
+    // 편각은 수 km 안에서 거의 같아 첫 위치로 한 번만 구한다.
+    val declination = remember(here != null) {
+        here?.let { GeomagneticField(it.latitude.toFloat(), it.longitude.toFloat(), it.altitude.toFloat(), System.currentTimeMillis()).declination } ?: 0f
+    }
+    val currentDeclination by rememberUpdatedState(declination)
     DisposableEffect(Unit) {
         val manager = context.getSystemService(SensorManager::class.java)
         val rotation = FloatArray(9); val remapped = FloatArray(9); val orientation = FloatArray(3)
@@ -641,7 +654,7 @@ private fun rememberHeading(): State<Float?> {
                     SensorManager.remapCoordinateSystem(rotation, SensorManager.AXIS_X, SensorManager.AXIS_Z, remapped)
                     SensorManager.getOrientation(remapped, orientation)
                 }
-                val next = ((Math.toDegrees(orientation[0].toDouble()) + 360) % 360).toFloat()
+                val next = Direction.trueHeading(Math.toDegrees(orientation[0].toDouble()).toFloat(), currentDeclination)
                 heading.value = Direction.smooth(heading.value, next)
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

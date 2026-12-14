@@ -131,4 +131,25 @@ class DirectionTest {
         assertEquals(0f, if (s > 180) s - 360 else s, 0.01f)
         assertEquals(90f, Direction.smooth(null, 450f), 0.01f)
     }
+
+    @Test fun magneticHeadingIsTurnedToTrueNorth() {
+        // 서울 편각 약 -8.8도: 자북 기준 5도는 진북 기준 356.2도
+        assertEquals(356.2f, Direction.trueHeading(5f, -8.8f), 0.01f)
+        assertEquals(10f, Direction.trueHeading(370f, 0f), 0.01f)
+    }
+
+    @Test fun walkingPullsTowardGpsCourseOnlyWhenTrustworthy() {
+        // 서 있거나 위치가 흐리면 나침반 그대로
+        assertEquals(100f, Direction.fuseCourse(100f, 60f, 0.3f, 5f)!!, 0.01f)
+        assertEquals(100f, Direction.fuseCourse(100f, 60f, 2f, 40f)!!, 0.01f)
+        // 빠르게 걸으면 진행 방향 쪽으로 70% 당긴다(철골 옆 나침반 틀어짐 보정)
+        assertEquals(72f, Direction.fuseCourse(100f, 60f, 2f, 5f)!!, 0.01f)
+        // 북쪽을 넘어도 짧은 쪽으로 섞는다
+        assertEquals(11f, Direction.fuseCourse(350f, 20f, 2f, 5f)!!, 0.01f)
+        // 옆걸음·뒷걸음처럼 크게 다르면 섞지 않는다
+        assertEquals(100f, Direction.fuseCourse(100f, 280f, 2f, 5f)!!, 0.01f)
+        // 나침반이 없으면 빠르게 걸을 때만 진행 방향을 쓴다
+        assertEquals(60f, Direction.fuseCourse(null, 60f, 2f, 5f)!!, 0.01f)
+        assertEquals(null, Direction.fuseCourse(null, 60f, 1f, 5f))
+    }
 }
