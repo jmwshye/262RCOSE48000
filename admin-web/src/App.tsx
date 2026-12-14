@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { loadPlan, loadSource, savePlan, saveSource, useNow, useSnapshot, type Source } from './data/store';
+import { SignIn } from './pages/SignIn';
 import { putServerPlan, serverPlan } from './data/live';
 import type { SitePlan } from './types';
 import { STATUS_LABEL, elapsed } from './format';
@@ -43,9 +44,21 @@ const Icon = ({ d }: { d: string }) => (
   </svg>
 );
 
+/** 처음에는 로그인 화면. 서버에 로그인했거나 시연 데이터를 직접 고른 뒤에만 관리 화면을 연다(12/15). */
 export default function App() {
+  const [source, setSourceState] = useState<Source | null>(loadSource);
+  const choose = (next: Source | null) => {
+    saveSource(next);
+    setSourceState(next);
+    location.hash = '#/dashboard';
+    scrollTo({ top: 0 });
+  };
+  if (!source) return <SignIn onConnect={choose} />;
+  return <Workspace source={source} setSource={choose} signOut={() => choose(null)} />;
+}
+
+function Workspace({ source, setSource, signOut }: { source: Source; setSource: (s: Source) => void; signOut: () => void }) {
   const [route, setRoute] = useState<Route>(() => parse(location.hash));
-  const [source, setSourceState] = useState<Source>(loadSource);
   const { snapshot: s, error, loadedAt, refresh } = useSnapshot(source);
   const act = makeActions(source, refresh);
   const now = useNow();
@@ -78,11 +91,6 @@ export default function App() {
     location.hash = hashOf(r);
     scrollTo({ top: 0 });
   };
-  const setSource = (next: Source) => {
-    saveSource(next);
-    setSourceState(next);
-    go({ page: 'dashboard' });
-  };
 
   const active = s?.incidents.filter((i) => i.status !== 'closed') ?? [];
   const noPush = !!s?.incidents.some((i) => i.recipients.some((r) => r.delivery === 'unavailable'));
@@ -107,7 +115,7 @@ export default function App() {
   }, [current]);
 
   let body: ReactNode;
-  if (route.page === 'connect') body = <Connect source={source} onChange={setSource} />;
+  if (route.page === 'connect') body = <Connect source={source} onChange={setSource} onSignOut={signOut} />;
   else if (!s) body = <div className="loading">{error ? <p className="note note-danger">{error}</p> : '불러오는 중…'}</div>;
   else
     switch (route.page) {

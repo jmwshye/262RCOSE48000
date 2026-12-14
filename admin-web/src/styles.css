@@ -537,3 +537,11 @@ td.slow { background: var(--warn-soft); color: var(--warn-ink); font-weight: 600
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 
 .row-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 10px; }
+
+/* ── 로그인 (처음 화면) ─────────────────────────── */
+.signin { min-height: 100%; display: grid; place-items: center; padding: 40px 20px; background: var(--bg); }
+.signin-box { width: 100%; max-width: 400px; border-top: 2px solid var(--ink); padding-top: 22px; }
+.signin-box .brand { padding: 0 0 22px; }
+.signin-box h1 { font-size: 26px; font-weight: 800; }
+.signin-box .desc { margin: 6px 0 18px; }
+.signin-demo { margin: 28px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }

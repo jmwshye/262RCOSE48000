@@ -24,8 +24,15 @@ function write(k: string, v: unknown) {
   }
 }
 
-export const loadSource = (): Source => read<Source>('source') ?? { kind: 'demo' };
-export const saveSource = (s: Source) => write('source', s);
+/** 배포한 서버 주소. 빌드할 때 VITE_SAFELOOP_API_URL로 바꿀 수 있다. */
+export const DEFAULT_API_URL: string = import.meta.env.VITE_SAFELOOP_API_URL || 'https://safeloop-api.onrender.com';
+
+/**
+ * 고른 데이터. 처음 열면 아무것도 고르지 않은 상태(null)라 로그인 화면이 먼저 나온다(12/15: 실제 배포 기준).
+ * 시연 데이터는 사람이 직접 고를 때만 쓰고, 쓰는 동안 화면에 늘 표시한다.
+ */
+export const loadSource = (): Source | null => read<Source>('source');
+export const saveSource = (s: Source | null) => write('source', s);
 
 /** 현장 부지. 서버에 연결했으면 서버 값을 받아 여기에도 둔다(체험 현장은 이 브라우저에만). */
 export function loadPlan(siteId: string): SitePlan {

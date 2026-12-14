@@ -41,7 +41,8 @@ fun WorkerOnboarding(stage: String, controller: WorkerController, actions: Worke
         }
     }
     BackHandler(stage != "welcome", onBack = ::back)
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    // 흰 종이 바탕(12/14 현장 작업일보). 창 기본 바탕(회색빛)이 비치지 않게 직접 깐다.
+    Column(Modifier.fillMaxSize().background(CanvasColor).safeDrawingPadding()) {
         Column(Modifier.weight(1f).verticalScroll(formScroll).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (stage != "welcome") TextButton(onClick = ::back, enabled = !busy) { Text("뒤로") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -90,10 +91,8 @@ fun WorkerOnboarding(stage: String, controller: WorkerController, actions: Worke
                     if (signup) SLField("이름", name, { name = it })
                     SLField("이메일", email, { email = it.trim() }, "name@example.com", keyboardType = KeyboardType.Email)
                     // 비밀번호 칸의 완료 키로 바로 보낸다. 키보드를 닫지 않아도 다음 단계로 갈 수 있게.
-                    OutlinedTextField(password, { password = it }, passwordField, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), label = { Text(if (signup) "비밀번호 · 12~20자" else "비밀번호") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        keyboardActions = submit)
+                    // 다른 칸(SLField)과 같은 모양. 따로 함수로 둔다: 조건 칸 뒤에서 @Composable을 바로 부르면 안내가 생길 때 화면이 꺼졌다(LoginOfflineTest).
+                    PasswordField(if (signup) "비밀번호 · 12~20자" else "비밀번호", password, { password = it }, passwordField, submit)
                     if (signup && password.isNotEmpty() && password.length !in 12..20) SmallNote("비밀번호는 12~20자로 정해 주세요. 지금 ${password.length}자예요.", amber = true)
                     SLButton(if (signup) "다음" else "로그인", { controller.authenticate(email, password, name, signup) }, enabled = ready)
                     GhostButton(if (signup) "이미 계정이 있어요" else "처음 이용해요", { controller.beginOnboarding(if (signup) "login" else "signup") })
@@ -168,5 +167,19 @@ fun WorkerOnboarding(stage: String, controller: WorkerController, actions: Worke
             GhostButton("이미 계정이 있어요 · 로그인", { controller.beginOnboarding("login") })
         }
         EmergencyStrip(actions.dial)
+    }
+}
+
+/** 비밀번호 칸. SLField와 같은 모양(이름표는 칸 위, 흰 칸, 회색 테두리, 누르면 먹색). 완료 키로 바로 보낸다. */
+@Composable
+private fun PasswordField(label: String, value: String, onValue: (String) -> Unit, modifier: Modifier, actions: KeyboardActions) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
+        OutlinedTextField(value, onValue, modifier.heightIn(min = 54.dp), singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = actions, shape = ButtonShape,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = OptionLine, focusedBorderColor = Brand, unfocusedContainerColor = Color.White, focusedContainerColor = Color.White),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, color = Ink))
     }
 }
