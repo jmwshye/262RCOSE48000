@@ -58,8 +58,13 @@ test('센서 신호는 시스템 추정, 사람이 한 일은 사람 확인으�
   const rows = incidentTimeline(incident);
   assert.equal(rows[0].evidence, '시스템 추정');
   assert.match(rows[0].what, /최대 충격 3\.4G/);
-  assert.equal(rows.find((r) => r.what.includes('호출')).evidence, '시스템 기록');
-  for (const r of rows.filter((r) => /수락|도착|현장 상태|대응 종료/.test(r.what)))
+  assert.equal(
+    rows.find((r) => r.what.includes('호출')).evidence,
+    '시스템 기록',
+  );
+  for (const r of rows.filter((r) =>
+    /수락|도착|현장 상태|대응 종료/.test(r.what),
+  ))
     assert.equal(r.evidence, '사람 확인');
   const manual = incidentTimeline({ ...incident, source: 'manual_help' });
   assert.equal(manual[0].evidence, '사람 확인');

@@ -667,7 +667,9 @@ export class ReportsService {
           },
           corrections: evidence.corrections,
           // 이력서에는 일당을 넣지 않으므로 일당 미입력 안내는 뺀다.
-          gaps: gapsFor(shifts, evidence).filter((g) => !g.startsWith('예상 일당')),
+          gaps: gapsFor(shifts, evidence).filter(
+            (g) => !g.startsWith('예상 일당'),
+          ),
         };
         const data = {
           kind: 'history',
