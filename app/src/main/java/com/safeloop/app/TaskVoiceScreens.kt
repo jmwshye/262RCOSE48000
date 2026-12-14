@@ -110,7 +110,7 @@ private val HIGH_RISK_TASKS = listOf("scaffold", "ladder", "opening", "aerial_li
 }
 
 @Composable private fun TaskVoicePrivacy() {
-    SLCard(color = BrandSoft) {
+    SLCard /* 12/14: 파랑은 "해야 할 일"이라 정보 카드는 흰 판(2.2) */ {
         Text("녹음은 이렇게 다뤄요", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
         Text("· 이 폰에만 잠가서 저장해요\n· 말은 폰 안에서만 알아들어요. 인터넷으로 보내지 않아요\n· ${TASK_VOICE_KEEP_DAYS}일이 지나거나 계정이 바뀌면 지워져요\n· 나만 다시 들을 수 있어요",
             fontSize = 14.sp, lineHeight = 22.sp, color = Ink)

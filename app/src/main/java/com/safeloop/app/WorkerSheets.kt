@@ -87,11 +87,15 @@ internal val checkAnswers=listOf("확인" to "확인했어요","개선 필요" t
  }
 }
 // 장갑 낀 손으로 누르므로 칸을 크게(높이 72 이상) 둔다. 답마다 색에 뜻이 있다(확인=초록, 나머지=노랑).
+// 12/14: 답마다 고유 표시(확인=체크, 개선 필요=렌치, 모름=물음표)를 늘 보인다. 글을 읽기 전에 모양으로 고른다.
+// 고르면 칸 전체가 뜻 색으로 채워진다(빈 칸 → 채운 칸). 글은 한 줄에 맞추고, 넘치면 낱말 단위로 바꾼다.
 @Composable private fun CheckAnswer(label:String,value:String,on:Boolean,modifier:Modifier,onPick:()->Unit){
  val ink=tone(if(on&&value=="확인")Color.White else Ink)
+ val mark=when(value){"확인"->"check";"개선 필요"->"wrench";else->"question"}
+ val markTint=tone(when{on->ink;value=="확인"->Ok;value=="개선 필요"->Amber;else->Muted})
  Column(modifier.heightIn(min=72.dp).background(tone(if(!on)Color.White else if(value=="확인")Ok else WarningYellow),SignShape).border(if(on)0.dp else 1.5.dp,OptionLine,SignShape).selectable(on,role=Role.RadioButton,onClick=onPick).padding(horizontal=8.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterVertically),horizontalAlignment=Alignment.CenterHorizontally){
-  SLIcon("check",Modifier.size(20.dp),if(on)ink else Color.Transparent)
-  Text(label,fontSize=17.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,color=ink,textAlign=TextAlign.Center)
+  SLIcon(mark,Modifier.size(26.dp),markTint)
+  FitText(label,16f,13f,ink,lineHeight=21f)
  }
 }
 /** 1-3 아래 고정. 꺼진 동안은 왜 못 누르는지 말한다. 둘째 질문부터 왼쪽에 이전 버튼을 나란히 둔다(높이를 늘리지 않게). */
@@ -129,20 +133,18 @@ internal fun checklistNextLabel(values:List<String>,step:Int)=when{
    ScreenHead("이 사진으로 저장할까요?",s.buddyName+" 님의 안전모·턱끈·안전대가 보이면 충분해요.")
    PhotoPreview(reviewPathOf(photo!!))
    NoteText("기록에 저장할 때 얼굴은 자동으로 가려요.")
-   SLButton("사진과 확인 저장",{onSave("착용",photo,saved)},enabled=ready,icon="check")
-   SLButton("다시 찍기",capture,enabled=ready,secondary=true,icon="camera")
+   PinnedAction{SLButton("사진과 확인 저장",{onSave("착용",photo,saved)},enabled=ready,icon="check");SLButton("다시 찍기",capture,enabled=ready,secondary=true,icon="camera")}
   }
   observed=="미착용"&&s.peerStatus!="mismatch"->{
    ScreenHead("말한 것과 달라 보여요","불일치로 기록하고 고친 뒤 다시 찍어요. 달라 보이는 모습은 사진으로 남기지 않아요.")
-   SLButton("불일치 기록",{onSave("미착용",null){};observed=""},enabled=ready,icon="check")
-   GhostButton("취소",{observed=""})
+   PinnedAction{SLButton("불일치 기록",{onSave("미착용",null){};observed=""},enabled=ready,icon="check");GhostButton("취소",{observed=""})}
   }
   s.peerStatus=="mismatch"->{
    SLPill("불일치 · 개선 필요",amber=true)
    ScreenHead("말한 것과 달라 보여요","고친 뒤에 다시 찍으면 확인이 끝나요.")
    FlatBox{StepRow("1. 보호구를 고쳐요"){SLPill("지금",amber=true)};HorizontalDivider(color=Line);StepRow("2. 다시 찍어요"){SLPill("대기",neutral=true)}}
    NoteText("달라 보이는 모습은 사진으로 남기지 않아요. 기록에는 '불일치 → 조치 완료'만 남아요.")
-   SLButton("고쳤어요, 다시 찍기",capture,enabled=ready,icon="camera")
+   PinnedAction{SLButton("고쳤어요, 다시 찍기",capture,enabled=ready,icon="camera")}
   }
   else->{
    val mine=myCheck!=null;val theirs=s.peerEvidence.any{it.checkerId!=s.uid}
@@ -152,11 +154,11 @@ internal fun checklistNextLabel(values:List<String>,step:Int)=when{
    NoteText("얼굴은 안 나와도 돼요. 안전모, 턱끈, 안전대가 보이면 충분해요.")
    if(!s.preview&&s.buddyAttendanceId==null)SmallNote("동료가 출근하면 찍을 수 있어요.",amber=true)
    myCheck?.let{SmallNote((if(it.photoId!=null)"${s.buddyName} 님 사진을 저장했어요. " else "${s.buddyName} 님 확인을 저장했어요. ")+if(theirs)"" else "${s.buddyName} 님이 나를 찍으면 확인이 끝나요.")}
-   if(mine)SLButton("작업 화면으로",onDone,secondary=true)
+   if(mine)PinnedAction{SLButton("작업 화면으로",onDone,secondary=true)}
    else{
-    SLButton("${s.buddyName} 님 찍기",capture,enabled=ready,icon="camera")
-    SLButton("사진 없이 확인하기",{onSave("착용",null){}},enabled=ready,secondary=true)
+    // 12/14: 찍기·사진 없이 확인은 아래 고정 줄. 드문 경우인 "달라 보여요"는 본문 끝에 둔다.
     GhostButton("보호구가 달라 보여요",{observed="미착용"},enabled=ready)
+    PinnedAction{SLButton("${s.buddyName} 님 찍기",capture,enabled=ready,icon="camera");SLButton("사진 없이 확인하기",{onSave("착용",null){}},enabled=ready,secondary=true)}
    }
   }
  }
@@ -172,7 +174,7 @@ internal fun checklistNextLabel(values:List<String>,step:Int)=when{
  })
  s.peerEvidence.firstNotNullOfOrNull{it.photo}?.let{PhotoPreview(it)}
  NoteText("사진 없이 확인하면 '진술만 있는 확인'으로 표시돼요. 불이익은 없어요.")
- SLButton("작업 시작",onDone)
+ PinnedAction{SLButton("작업 시작",onDone)}
 }
 
 // 2-2 고위험 작업
@@ -185,11 +187,11 @@ internal fun checklistNextLabel(values:List<String>,step:Int)=when{
   SLCard{Text("고위험 작업 기록",fontSize=16.sp,fontWeight=FontWeight.Bold,color=Ink);Text("작업 종류와 시작 시각을 기록하고, 현장에 연결돼 있으면 안전 동료에게 시작과 종료를 알려요.",fontSize=14.sp,lineHeight=22.sp,color=Ink)}
   // 시작·끝 때 "안전하신가요?"를 묻지 않으므로(12월 9일) "확인 요청은 작업 전후에만 와요"는 지웠다.
   NoteText("작업 중에는 폰을 보지 않아도 돼요.")
-  SLButton("고위험 작업 시작",{onSave(task)},enabled=!busy&&task.isNotEmpty())
+  PinnedAction{SLButton(if(task.isEmpty())"작업을 골라 주세요" else "고위험 작업 시작",{onSave(task)},enabled=!busy&&task.isNotEmpty())}
  }else{
   ScreenHead("고위험 작업을 끝낼까요?")
   FlatCard(listOf("진행 중" to highRiskLabel(s.highRiskTask),"시작 시각" to clockText(s.highRiskStartedAt)))
-  SLButton("고위험 작업 끝내기",{onSave(null)},enabled=!busy)
+  PinnedAction{SLButton("고위험 작업 끝내기",{onSave(null)},enabled=!busy)}
  }
 }
 
@@ -199,7 +201,7 @@ internal fun checklistNextLabel(values:List<String>,step:Int)=when{
  val reason=when(prompt.kind){"high_risk_start"->"고위험 작업 시작";"high_risk_end"->"고위험 작업 종료";"break_return"->"휴식 복귀";"shift_change"->"교대";else->"작업 중 확인"}
  SLPill("${clockText(prompt.dueAt)} $reason",brand=true)
  SLCard{Text("안전하신가요?",fontSize=30.sp,fontWeight=FontWeight.Bold,color=Ink);Text("$reason 때라 한 번만 물어요.",fontSize=16.sp,lineHeight=25.sp,color=Ink)}
- if(prompt.state=="pending"){SLButton("괜찮아요",{onAnswer("okay")},enabled=!busy,color=Ok,large=true);SLButton("도움이 필요해요",{onAnswer("help_needed")},enabled=!busy,color=Danger)}
+ if(prompt.state=="pending")PinnedAction{SLButton("괜찮아요",{onAnswer("okay")},enabled=!busy,color=Ok,large=true);SLButton("도움이 필요해요",{onAnswer("help_needed")},enabled=!busy,color=Danger)}
  else SmallNote("응답이 없어서 안전 미확인으로 남았어요.",amber=true)
  NoteText("답하지 않으면 사고가 아니라 '안전 미확인'으로 기록돼요.",center=true)
 }
@@ -229,7 +231,7 @@ internal fun checklistNextLabel(values:List<String>,step:Int)=when{
   Text(when{pending->"연결되지 않아 아직 보내지 못했어요.\n연결되면 바로 보내요. 그 전에 동료 호출이 시작될 수 있어요.";closed->"폰이 흔들린 것으로 남겼어요.\n사진은 필요 없어요.";else->"본인 응답을 남겼어요.\n이미 시작한 동료 호출과 현장 대응은 계속돼요."},fontSize=16.sp,lineHeight=25.sp,color=Muted,textAlign=TextAlign.Center)
  }
  FlatCard(listOf(callStartLabel(call) to clockText(call?.createdAt),"내 응답" to clockText(call?.respondedAt),"기록" to when{pending->"아직 못 보냄";closed->"폰 흔들림";else->"대응 계속"}))
- SLButton("작업으로 돌아가기",onDone)
+ PinnedAction{SLButton("작업으로 돌아가기",onDone)}
 }
 
 // 3-3 ~ 3-7 긴급 대응. 상태마다 화면을 하나만 보여준다.
@@ -341,7 +343,7 @@ private fun recipientStatus(r:CallRecipient)=when{r.declinedAt!=null->"참여 �
  ScreenHead("${c.subjectName} 님의 상태를 확인해요")
  listOf("unconscious" to "의식이 없어요","immobile" to "움직일 수 없어요","conscious" to "의식은 있어요","appears_safe" to "괜찮아 보여요").forEach{(value,label)->RadioRow(label,condition==value){condition=value}}
  // 다른 긴급 단계처럼 한 줄을 반으로: 왼쪽 119, 오른쪽 주 버튼(12/14).
- DialAndAction(onDial){SLButton("반장님께 알리기",{onRespond("observe:$condition",null)},enabled=!busy&&condition.isNotEmpty())}
+ DialAndAction(onDial){SLButton(if(condition.isEmpty())"상태를 골라 주세요" else "반장님께 알리기",{onRespond("observe:$condition",null)},enabled=!busy&&condition.isNotEmpty())}
  NoteText("지금은 사진을 찍지 않아도 돼요. 상태 확인과 119가 먼저예요.")
 }
 // 3-7 아래 고정. 사유를 고른 뒤 선택 사항인 사진 칸을 두 번 넘겨야 버튼이 보였다.
@@ -408,10 +410,10 @@ internal fun observationLabel(value:String)=mapOf("unconscious" to "의식 없�
   if(risk.status=="verified")TimelineRow(clockText(risk.verifiedAt),"재확인 완료"+(risk.verifierName?.let{" · $it"}?:""))
   if(risk.status=="resolved")TimelineRow("대기","다른 동료의 재확인","신고한 사람과 조치한 사람은 확인할 수 없어요",pending=true)
  }
- if(risk.status=="open"){PhotoCapture(after,"조치 후 사진 찍기","고친 곳이 잘 보이게 찍어 주세요."){actions.capture("risk_after",risk.id)};SLButton(if(after==null)"사진을 찍으면 기록할 수 있어요" else "조치 완료 기록",{after?.let{c.fixRisk(risk.id,it)}},enabled=!c.busy&&after!=null)}
+ if(risk.status=="open"){PhotoCapture(after,"조치 후 사진 찍기","고친 곳이 잘 보이게 찍어 주세요."){actions.capture("risk_after",risk.id)};PinnedAction{SLButton(if(after==null)"사진을 찍으면 기록할 수 있어요" else "조치 완료 기록",{after?.let{c.fixRisk(risk.id,it)}},enabled=!c.busy&&after!=null)}}
  if(risk.status=="resolved"){
   if(c.state.preview)GhostButton("체험: 동료가 재확인한 모습 보기",{c.simulateRecheck(risk.id)},enabled=!c.busy)
-  else SLButton("재확인하기",{c.recheckRisk(risk.id)},enabled=!c.busy&&risk.canRecheck)
+  else PinnedAction{SLButton("재확인하기",{c.recheckRisk(risk.id)},enabled=!c.busy&&risk.canRecheck)}
  }
 }
 
@@ -434,23 +436,25 @@ internal fun observationLabel(value:String)=mapOf("unconscious" to "의식 없�
   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){if(s.checkCount==3&&s.checkIssueText()!=null)SLPill("3가지 확인 · ${s.checkIssueText()}",amber=true) else if(s.checkCount==3)SLPill("3가지 확인",fact=true) else SLPill("3가지 확인 ${s.checkCount}/3",neutral=true);if(s.peerChecked)SLPill("서로 찍기",fact=true) else if(!s.soloForeman())SLPill("서로 찍기 안 함",neutral=true)}
  }
  NoteText("퇴근하면 움직임 감시도 꺼져요.")
- SLButton("퇴근하기",onCheckout,enabled=!busy)
+ PinnedAction{SLButton("퇴근하기",onCheckout,enabled=!busy)}
 }
 
 // 5-4 기록 내보내기
 @Composable fun ExportSheet(s:WorkerState,previewExport:(String,String,String,String?)->Unit,share:(String,String)->Unit,more:()->Unit,onReport:(String)->Unit){
- var from by remember{mutableStateOf(java.time.YearMonth.now(koreaZone).atDay(1).toString())};var to by remember{mutableStateOf(todayKey())};var format by remember{mutableStateOf("csv")};var period by remember{mutableIntStateOf(0)}
+ var from by remember{mutableStateOf(java.time.YearMonth.now(koreaZone).atDay(1).toString())};var to by remember{mutableStateOf(todayKey())};var format by remember{mutableStateOf("history")};var period by remember{mutableIntStateOf(0)}
  ScreenHead("내 기록을 내보내요")
  if(s.preview)SmallNote("이 기기에 저장한 체험 기록을 내보내요.")
  Text("기간",fontSize=14.sp,fontWeight=FontWeight.Bold,color=Muted)
  PickRow(listOf("이번 달","지난달","직접 고르기"),period){period=it;if(it<2){val month=java.time.YearMonth.now(koreaZone).minusMonths(it.toLong());from=month.atDay(1).toString();to=if(it==0)todayKey() else month.atEndOfMonth().toString()}}
  if(period==2){SLField("시작 날짜",from,{from=it},"YYYY-MM-DD");SLField("종료 날짜",to,{to=it},"YYYY-MM-DD")}
  Text("형식",fontSize=14.sp,fontWeight=FontWeight.Bold,color=Muted)
- RadioRow("엑셀용 파일 (CSV)",format=="csv"){format="csv"}
- RadioRow("PDF",format=="pdf"){format="pdf"}
- SLCard{Text("이렇게 쓸 수 있어요",fontSize=16.sp,fontWeight=FontWeight.Bold,color=Ink);Text("고용보험 근로내역과 비교해서 빠진 날을 찾고, 사업주에게 정정을 요청할 때 근거로 쓸 수 있어요.",fontSize=14.sp,lineHeight=22.sp,color=Ink)}
+ // 12/14: 디지털 근로·안전 이력서를 맨 앞에. 근로·점검·사고 기록과 쓸 곳의 근거 법령을 한 문서로 묶는다(서버가 만든다).
+ RadioRow("근로·안전 이력서 (PDF)",format=="history"){format="history"}
+ RadioRow("근로 기록표 (엑셀용 CSV)",format=="csv"){format="csv"}
+ RadioRow("근로 기록표 (PDF)",format=="pdf"){format="pdf"}
+ SLCard{Text("이렇게 쓸 수 있어요",fontSize=16.sp,fontWeight=FontWeight.Bold,color=Ink);Text(exportUseText(format),fontSize=14.sp,lineHeight=22.sp,color=Ink)}
  val valid=runCatching{val start=java.time.LocalDate.parse(from);val end=java.time.LocalDate.parse(to);!end.isBefore(start)&&java.time.temporal.ChronoUnit.DAYS.between(start,end)<=365}.getOrDefault(false)
- SLButton("내보내기",{if(s.preview)previewExport(from,to,format,null)else share("/reports/work?from=$from&to=$to&format=$format",format)},enabled=valid,icon="download")
+ PinnedAction{SLButton(if(format=="history")"이력서 만들기" else "내보내기",{if(s.preview)previewExport(from,to,if(format=="history")"pdf" else format,if(format=="history")"history" else null)else share(exportPath(format,from,to),if(format=="csv")"csv" else "pdf")},enabled=valid,icon="download")}
  if(s.preview){
   val month=java.time.YearMonth.now(koreaZone).toString();val summary=monthlySummary(s,month)
   SectionHeading("월간 근로일·안전확인 집계")
@@ -483,7 +487,7 @@ internal fun observationLabel(value:String)=mapOf("unconscious" to "의식 없�
  SituationVideo(c.id)
  Surface13("이 보고서는 시스템이 모은 사실과 사용자가 입력한 내용을 나눠 정리한 자료입니다. 법률상 의무 이행 여부나 사고 원인 판단을 대신하지 않습니다.")
  NoteText("원본 사건 ID ${c.id.take(8)} · 정정 이력 없음")
- SLButton("PDF 만들기",onPdf,icon="download")
+ PinnedAction{SLButton("PDF 만들기",onPdf,icon="download")}
 }
 @Composable private fun Surface13(text:String){Box(Modifier.fillMaxWidth().background(NeutralFill,SignShape).padding(horizontal=14.dp,vertical=12.dp)){Text(text,fontSize=13.sp,lineHeight=20.sp,color=Muted)}}
 
@@ -506,11 +510,13 @@ internal fun observationLabel(value:String)=mapOf("unconscious" to "의식 없�
 
 /** 연결 종료(U22). 이 폰에 남은 사진·상황 영상이 있으면 지우고 바꿀지, 남기고 바꿀지 묻는다. 서버 기록은 어느 쪽이든 그대로다. */
 @Composable internal fun DisconnectChoice(media:LocalMedia,busy:Boolean,onDelete:()->Unit,onKeep:()->Unit){
- if(media.isEmpty){SLButton("체험 모드로 전환",onKeep,enabled=!busy);return}
+ if(media.isEmpty){PinnedAction{SLButton("체험 모드로 전환",onKeep,enabled=!busy)};return}
  SLCard(color=PaleAmber){
   Text("이 폰에 남은 ${mediaCountText(media)}",fontSize=16.sp,fontWeight=FontWeight.Bold,color=Amber)
   Text(if(media.videos.isNotEmpty())"상황 영상은 이 폰에만 있어요. 지우면 되돌릴 수 없어요." else "지우면 되돌릴 수 없어요.",fontSize=14.sp,lineHeight=22.sp,color=WarnInk)
  }
- SLButton("사진·영상 지우고 전환",onDelete,enabled=!busy)
- SLButton("남기고 전환",onKeep,enabled=!busy,secondary=true)
+ PinnedAction{SLButton("사진·영상 지우고 전환",onDelete,enabled=!busy);SLButton("남기고 전환",onKeep,enabled=!busy,secondary=true)}
 }
+
+internal fun exportPath(format:String,from:String,to:String)=if(format=="history")"/reports/history?from=$from&to=$to&format=pdf" else "/reports/work?from=$from&to=$to&format=$format"
+internal fun exportUseText(format:String)=if(format=="history")"산재 신청서의 재해 경위, 고용보험 일용근로 내역, 퇴직공제 근로일수와 날짜별로 맞춰 볼 수 있어요. 쓸 곳과 근거 법령이 문서 끝에 있어요. 공적 증명서는 아니에요." else "고용보험 근로내역과 비교해서 빠진 날을 찾고, 사업주에게 정정을 요청할 때 근거로 쓸 수 있어요."

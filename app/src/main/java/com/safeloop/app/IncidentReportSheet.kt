@@ -66,7 +66,7 @@ fun IncidentReportSheet(id: String, controller: WorkerController, share: (String
     }
     DetailRow("원본 사건 ID", id)
     SmallNote(data["disclaimer"]?.toString().orEmpty())
-    SLButton("PDF 만들기", { share("/sites/$site/reports/incidents/$id?format=pdf", "pdf") }, icon = "download")
+    PinnedAction { SLButton("PDF 만들기", { share("/sites/$site/reports/incidents/$id?format=pdf", "pdf") }, icon = "download") }
 }
 
 /** 반장이 대응자 없이 닫은 사건의 종료 기록은 "대응 완료"가 아니라 "반장 확인 종료"로 쓴다. 수락한 사람이 없으면 현장에 간 사람도 없다. */

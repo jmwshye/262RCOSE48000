@@ -72,11 +72,11 @@ export function WorkRecords({ source }: { source: Source }) {
   const lastDay = [...days].reverse().find((x) => x.count)?.d ?? null;
   const selectedDay = day && day.startsWith(month) ? day : lastDay;
 
-  const save = async (format: 'csv' | 'pdf') => {
+  const save = async (format: 'csv' | 'pdf', userId?: string) => {
     setBusy(true);
     setDlError(null);
     try {
-      await download(source, { kind: 'work', month }, format, data ?? undefined);
+      await download(source, userId ? { kind: 'history', month, userId } : { kind: 'work', month }, format, data ?? undefined);
     } catch (e) {
       setDlError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -200,6 +200,12 @@ export function WorkRecords({ source }: { source: Source }) {
                           {person === w.userId && (
                             <tr className="row-detail">
                               <td colSpan={7}>
+                                <div className="row-actions">
+                                  <button className="btn-ghost" disabled={busy || !canDownload(source, { kind: 'history', month, userId: w.userId }, 'pdf')} onClick={() => save('pdf', w.userId)}>
+                                    근로·안전 이력서 PDF
+                                  </button>
+                                  <span className="muted">출퇴근·작업 전 확인·사고 대응 기록과 쓸 곳의 근거 법령. 익명 위험 신고는 넣지 않아요.</span>
+                                </div>
                                 <ShiftTable shifts={personShifts} by="date" />
                               </td>
                             </tr>

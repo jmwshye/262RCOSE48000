@@ -77,7 +77,7 @@ class ScreenCaptureTest {
         TaskVoiceListSheet(listOf(TaskVoiceNote("a", 1_796_090_000_000, "ladder", "preview", 6_000, true), TaskVoiceNote("b", 1_796_080_000_000, null, "preview", 4_000, false)), { java.io.File("x") }) {}
     }
     @Test fun checkIn() = shot("2-3-check-in") { PromptSheet(WorkPrompt("p", "break_return", 1000, "pending"), false) {} }
-    @Test fun selfCheck() = shot("3-1-self-check") { SelfCheckContent(12_000, false, true, false, {}, {}, {}, Modifier.height(760.dp)) }
+    @Test fun selfCheck() = shot("3-1-self-check") { SelfCheckContent(12, false, true, false, {}, {}, {}, Modifier.height(760.dp)) }
     @Test fun ack() = shot("3-2-ack") { AckSheet(own.copy(status = "closed", respondedAt = 2000)) {} }
     @Test fun calling() = shot("3-3-calling") { CallSheet(own, working, System.currentTimeMillis(), false, actions, {}, {}) { _, _ -> } }
     @Test fun incomingCall() = shot("3-4-incoming") { CallSheet(incoming, working, System.currentTimeMillis(), false, actions, {}, {}) { _, _ -> }; IncomingCallActions(incoming, working, false, {}) { _, _ -> } }

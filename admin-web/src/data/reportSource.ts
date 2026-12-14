@@ -62,11 +62,16 @@ export async function loadIncidentReport(source: Source, id: string, month: stri
   };
 }
 
-export type DownloadKind = { kind: 'work'; month: string } | { kind: 'monthly'; month: string } | { kind: 'incident'; id: string };
+export type DownloadKind =
+  | { kind: 'work'; month: string }
+  | { kind: 'monthly'; month: string }
+  | { kind: 'incident'; id: string }
+  // 12/14 디지털 근로·안전 이력서. 이 현장의 그 작업자 기록만 서버가 PDF로 만든다(앱과 같은 문서).
+  | { kind: 'history'; month: string; userId: string };
 
 /** 시연 데이터는 CSV만 이 브라우저에서 만든다. PDF는 서버가 만든다. */
 export function canDownload(source: Source, d: DownloadKind, format: 'csv' | 'pdf') {
-  if (source.kind === 'live') return !(d.kind === 'incident' && format === 'csv');
+  if (source.kind === 'live') return !((d.kind === 'incident' || d.kind === 'history') && format === 'csv');
   return d.kind === 'work' && format === 'csv';
 }
 
@@ -76,7 +81,7 @@ export async function download(source: Source, d: DownloadKind, format: 'csv' | 
     return;
   }
   const s = `/sites/${source.siteId}/reports`;
-  const path = d.kind === 'work' ? `${s}/work?month=${d.month}&scope=all&format=${format}` : d.kind === 'monthly' ? `${s}/monthly?month=${d.month}&format=${format}` : `${s}/incidents/${d.id}?format=${format}`;
+  const path = d.kind === 'history' ? `${s}/history?month=${d.month}&userId=${d.userId}&format=pdf` : d.kind === 'work' ? `${s}/work?month=${d.month}&scope=all&format=${format}` : d.kind === 'monthly' ? `${s}/monthly?month=${d.month}&format=${format}` : `${s}/incidents/${d.id}?format=${format}`;
   const res = await fetch(source.baseUrl.replace(/\/$/, '') + path, { headers: { Authorization: `Bearer ${source.token}` } });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

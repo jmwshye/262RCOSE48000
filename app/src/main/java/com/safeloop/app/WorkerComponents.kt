@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -33,6 +34,9 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +99,9 @@ private val iconPaths=mapOf(
  "back" to "M15,5 L8,12 L15,19",
  "arrow" to "M4,12 L20,12 M14,6 L20,12 L14,18",
  "check" to "M4,12 L10,18 L21,6",
+ // 12/14 작업 전 확인 답(고쳐야 해요 / 잘 모르겠어요)
+ "wrench" to "M14.5,3.5 A5,5 0,0 0,10.2,10.6 L3.8,17 A2.2,2.2 0,0 0,7,20.2 L13.4,13.8 A5,5 0,0 0,20.5,9.5 L17.2,12.8 L13.9,12.1 L13.2,8.8 L16.5,5.5 A5,5 0,0 0,14.5,3.5 Z",
+ "question" to "M12,3 A9,9 0,1 1,12,21 A9,9 0,1 1,12,3 M9.3,9.4 C9.6,7.9 10.7,7 12.1,7 C13.7,7 14.8,8.1 14.8,9.5 C14.8,11.6 12,11.8 12,14.2 M12,17.2 L12,17.3",
  "close" to "M6,6 L18,18 M18,6 L6,18",
  "clock" to "M12,2 A10,10 0,1 1,12,22 A10,10 0,1 1,12,2 M12,6 L12,12 L16,14",
  "calendar" to "M5,5 L19,5 Q21,5 21,7 L21,20 Q21,22 19,22 L5,22 Q3,22 3,20 L3,7 Q3,5 5,5 M3,11 L21,11 M8,2 L8,7 M16,2 L16,7",
@@ -151,8 +158,8 @@ private fun cardEdge(color:Color)=when(color){Color.White->Color.White;BrandSoft
  val shade=tone(if(secondary)Line else if(!enabled)Color(0xFFDADBD6) else when(color){Danger->Color(0xFF8E2219);Ok->Color(0xFF155A38);else->BrandDark})
  // 누르면 안쪽이 2dp 내려가므로 밀림은 움직이지 않는 바깥 상자로 잰다.
  Box(modifier.fillMaxWidth().then(tracked).background(shade,shape)){
-  Row(Modifier.padding(top=drop,bottom=3.dp-drop).fillMaxWidth().heightIn(min=if(large)72.dp else if(secondary)52.dp else 58.dp).background(fill,shape).then(if(secondary)Modifier.border(1.5.dp,Frame,shape)else Modifier).clickable(press,null,enabled,role=Role.Button,onClick=click).padding(horizontal=20.dp,vertical=8.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
-   if(icon!=null){SLIcon(icon,Modifier.size(21.dp),ink);Spacer(Modifier.width(8.dp))};Text(text,fontSize=if(large)21.sp else if(secondary)16.sp else 18.sp,fontWeight=FontWeight.Bold,color=ink,textAlign=TextAlign.Center)
+  Row(Modifier.padding(top=drop,bottom=3.dp-drop).fillMaxWidth().heightIn(min=if(large)72.dp else if(secondary)52.dp else 58.dp).background(fill,shape).then(if(secondary)Modifier.border(1.5.dp,Frame,shape)else Modifier).clickable(press,null,enabled,role=Role.Button,onClick=click).padding(horizontal=14.dp,vertical=8.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+   if(icon!=null){SLIcon(icon,Modifier.size(21.dp),ink);Spacer(Modifier.width(8.dp))};FitText(text,if(large)21f else if(secondary)16f else 18f,15f,ink,Modifier.weight(1f,fill=false))
   }
  }
 }
@@ -176,7 +183,9 @@ fun Modifier.hideWhenClipped():Modifier=layout{measurable,constraints->
 @Composable fun DetailPad(label:String,value:String){Box(Modifier.padding(vertical=12.dp)){DetailRow(label,value)}}
 @Composable fun StepRow(text:String,chip:@Composable ()->Unit){Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Text(text,Modifier.weight(1f),fontSize=16.sp,lineHeight=23.sp,color=Ink);chip()}}
 @Composable fun RadioRow(label:String,selected:Boolean,onClick:()->Unit){val shape=SignShape;val (tracked,click)=guardedClick(onClick);Row(Modifier.fillMaxWidth().heightIn(min=56.dp).background(tone(if(selected)BrandSoft else Color.White),shape).border(if(selected)2.5.dp else 1.5.dp,tone(if(selected)Brand else OptionLine),shape).then(tracked).clickable(role=Role.RadioButton,onClick=click).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Box(Modifier.size(22.dp).border(if(selected)7.dp else 2.dp,if(selected)Brand else OptionLine,CircleShape));Text(label,fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=Ink)}}
-@Composable fun PickRow(options:List<String>,selected:Int,onSelect:(Int)->Unit){Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){options.forEachIndexed{i,label->val on=i==selected;val shape=TagShape;Box(Modifier.heightIn(min=48.dp).background(tone(if(on)Brand else Color.White),shape).border(1.5.dp,tone(if(on)Brand else OptionLine),shape).selectable(on,role=Role.RadioButton){onSelect(i)}.padding(horizontal=16.dp),contentAlignment=Alignment.Center){Text(label,fontSize=15.sp,fontWeight=FontWeight.Bold,color=tone(if(on)Color.White else Ink))}}}}
+// 12/14: 가로로 밀어야 보이던 줄을 다음 줄로 넘긴다. 잘린 칸(`직접 입`)이 보이지 않고, 밀기 몸짓이 필요 없다(14.2).
+@OptIn(ExperimentalLayoutApi::class)
+@Composable fun PickRow(options:List<String>,selected:Int,onSelect:(Int)->Unit){FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){options.forEachIndexed{i,label->val on=i==selected;val shape=TagShape;Box(Modifier.heightIn(min=48.dp).background(tone(if(on)Brand else Color.White),shape).border(1.5.dp,tone(if(on)Brand else OptionLine),shape).selectable(on,role=Role.RadioButton){onSelect(i)}.padding(horizontal=16.dp),contentAlignment=Alignment.Center){Text(label,fontSize=15.sp,fontWeight=FontWeight.Bold,color=tone(if(on)Color.White else Ink))}}}}
 // [시안] 완료 표시는 한 번만 자리를 잡으며 나타난다. 처음부터 다 보이고(투명하지 않음) 크기만 0.86→1로 커진다.
 @Composable fun DoneMark(){val reduce=reduceMotion();val grow=remember{Animatable(if(reduce)1f else .86f)}
  LaunchedEffect(Unit){if(!reduce)grow.animateTo(1f,tween(Motion.MOMENT,easing=EaseOut))}
@@ -287,4 +296,28 @@ internal fun dialButtonMostlyVisible(height:Float,clippedTop:Float,clippedBottom
  val cutAtBottom=clippedBottom>clippedTop&&clippedBottom<fullBottom-0.5f
  val bottom=if(bandShowing&&cutAtBottom)minOf(fullBottom,clippedBottom+bandPx)else clippedBottom
  return bottom-clippedTop>=height*0.6f
+}
+
+/**
+ * 12/14: 한 줄에 들어가게 글자를 조금 줄인다(min까지). 그래도 넘치면 낱말 단위로 줄을 바꾼다.
+ * 반쪽 버튼에서 `사진 없이 마\n무리`처럼 한 글자만 다음 줄로 떨어지던 것을 막는다. 글은 그대로라 TalkBack과 시험이 같은 말을 읽는다.
+ */
+@Composable fun FitText(text:String,size:Float,min:Float,color:Color,modifier:Modifier=Modifier,weight:FontWeight=FontWeight.Bold,align:TextAlign=TextAlign.Center,lineHeight:Float=size*1.25f){
+ // 후보 크기를 모두 두고 한 줄에 들어가는 가장 큰 것만 놓는다. 한 번만 재고(intrinsic 너비), 칸 높이 맞춤(IntrinsicSize)과도 함께 쓸 수 있다.
+ val sizes=remember(size,min){generateSequence(size){it-1.5f}.takeWhile{it>min}.toList()+min}
+ Layout({sizes.forEachIndexed{i,s->val wrap=i==sizes.lastIndex;Text(text,Modifier.clearAndSetSemantics{},fontSize=s.sp,lineHeight=(lineHeight*s/size).sp,fontWeight=weight,color=color,textAlign=align,maxLines=if(wrap)Int.MAX_VALUE else 1,softWrap=wrap)}},modifier.semantics{this.text=androidx.compose.ui.text.AnnotatedString(text)}){parts,c->
+  val pick=(0 until parts.lastIndex).firstOrNull{c.maxWidth==Constraints.Infinity||parts[it].maxIntrinsicWidth(Constraints.Infinity)<=c.maxWidth}?:parts.lastIndex
+  val p=parts[pick].measure(c.copy(minWidth=0,minHeight=0))
+  layout(maxOf(p.width,c.minWidth),maxOf(p.height,c.minHeight)){p.placeRelative((maxOf(p.width,c.minWidth)-p.width)/2,(maxOf(p.height,c.minHeight)-p.height)/2)}
+ }
+}
+
+/** 12/14: 일반 시트의 주 행동을 아래 고정 줄에 둔다(엄지가 닿는 같은 자리). 시트 밖(탭 화면·화면 캡처)에서는 그 자리에 그린다. */
+class SheetDock{internal var owner by mutableStateOf<Any?>(null);var action by mutableStateOf<(@Composable ColumnScope.()->Unit)?>(null);internal set}
+val LocalSheetDock=staticCompositionLocalOf<SheetDock?>{null}
+@Composable fun PinnedAction(content:@Composable ColumnScope.()->Unit){
+ val dock=LocalSheetDock.current
+ if(dock==null){Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp),content=content);return}
+ val latest=rememberUpdatedState(content);val token=remember{Any()}
+ DisposableEffect(dock){dock.owner=token;dock.action={latest.value(this)};onDispose{if(dock.owner===token){dock.owner=null;dock.action=null}}}
 }

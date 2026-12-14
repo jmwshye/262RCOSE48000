@@ -48,7 +48,7 @@ private fun degreesText(value: Double) = "%.1f°C".format(Locale.ROOT, value)
 /** 나의 안전 온도 상세. 순위나 다른 사람과의 비교는 보여 주지 않는다. */
 @Composable fun TemperatureSheet(t: SafetyTemperature, preview: Boolean, today: LocalDate = LocalDate.now(koreaZone)) {
     ScreenHead("나의 안전 온도", "꾸준히 기록하고 동료를 챙길수록 올라가요.")
-    SLCard(color = BrandSoft) {
+    SLCard /* 12/14: 파랑은 "해야 할 일"이라 정보 카드는 흰 판(2.2) */ {
         SLPill(temperatureLevel(t.degrees).title, fact = true)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(degreesText(t.degrees), fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, color = if (t.degrees >= TemperatureLevel.STEADY.from) Ok else Brand)

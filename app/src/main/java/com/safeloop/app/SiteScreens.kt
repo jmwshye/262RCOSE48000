@@ -74,7 +74,7 @@ fun SiteContent(model: SiteModel, guess: LocationGuess?, pose: () -> SitePose, f
         SiteView(model, guess)
         Text("손가락으로 돌려 볼 수 있어요. 점은 촬영 지점, 짧은 선은 찍은 방향이에요. 배치는 추정이라 실제 거리와 달라요.", fontSize = 13.sp, lineHeight = 20.sp, color = Muted)
     }
-    SLCard(color = BrandSoft) {
+    SLCard /* 12/14: 파랑은 "해야 할 일"이라 정보 카드는 흰 판(2.2) */ {
         Text("지금 위치 추정", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Muted)
         val g = guess
         if (g != null && (g.floor != null || g.zone != null)) {

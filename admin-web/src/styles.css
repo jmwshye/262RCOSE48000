@@ -533,3 +533,5 @@ td.slow { background: var(--warn-soft); color: var(--warn-ink); font-weight: 600
 .summary-line .warn dd { color: var(--warn-ink); }
 .section-label { font-size: 15px; font-weight: 750; color: var(--ink-2); margin: 0 0 10px; }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+.row-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 10px; }
