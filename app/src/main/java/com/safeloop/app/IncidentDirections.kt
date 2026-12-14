@@ -334,7 +334,7 @@ private fun TopView(
                     }
                     if (trail.points.size >= 2) {
                         val t = Path().apply { trail.points.forEachIndexed { i, p -> val o = at(p); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
-                        drawPath(t, Brand.copy(alpha = .35f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        drawPath(t, Me.copy(alpha = .35f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                     val tgt = at(target)
                     targetAccuracy?.let { drawCircle(Danger.copy(alpha = .10f), (it.toFloat() * px).coerceIn(14.dp.toPx(), size.minDimension / 2), tgt) }
@@ -343,7 +343,7 @@ private fun TopView(
                     drawCircle(Danger, 8.dp.toPx(), tgt)
                     if (me == null) return@Canvas
                     val mine = Offset(center.x + (east - focusE) * px, center.y - (north - focusN) * px)
-                    myAccuracy?.let { drawCircle(Brand.copy(alpha = .10f), (it.toFloat() * px).coerceIn(14.dp.toPx(), size.minDimension / 2), mine) }
+                    myAccuracy?.let { drawCircle(Me.copy(alpha = .10f), (it.toFloat() * px).coerceIn(14.dp.toPx(), size.minDimension / 2), mine) }
                     if (ble != null && !ble.weak) {
                         // 블루투스 거리 띠: 동료 폰은 나에게서 이 띠만큼 떨어진 어딘가에 있다(방향은 모른다).
                         val r0 = ble.fromM.toFloat() * px; val r1 = (ble.toM.toFloat() * px).coerceAtLeast(r0 + 6.dp.toPx())
@@ -353,7 +353,7 @@ private fun TopView(
                     if (showLine) {
                         // 나에서 동료 폰까지의 곧은 선(실제 길이 아니다). 점선이 동료 쪽으로 흐른다.
                         drawLine(Color.White, mine, tgt, 7.dp.toPx(), cap = StrokeCap.Round)
-                        drawLine(Brand.copy(alpha = .6f), mine, tgt, 4.dp.toPx(), cap = StrokeCap.Round,
+                        drawLine(Me.copy(alpha = .6f), mine, tgt, 4.dp.toPx(), cap = StrokeCap.Round,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(12.dp.toPx(), 10.dp.toPx()), -pulse * 22.dp.toPx()))
                         drawCircle(Color.White, 11.dp.toPx(), tgt)
                         drawCircle(Danger, 8.dp.toPx(), tgt)
@@ -369,11 +369,11 @@ private fun TopView(
                         }
                         rotate(heading, mine) {
                             drawPath(arrow, Color.White, style = Stroke(4 * u, join = StrokeJoin.Round))
-                            drawPath(arrow, Brand)
+                            drawPath(arrow, Me)
                         }
                     } else {
                         drawCircle(Color.White, 10.dp.toPx(), mine)
-                        drawCircle(Brand, 7.dp.toPx(), mine)
+                        drawCircle(Me, 7.dp.toPx(), mine)
                     }
                 }
                 // 판 위에 얹는 글(12/12): 거리·방향·오차 안내를 판 밖 줄로 두지 않고 판 안 모서리에 둔다. 판이 화면을 더 차지한다.
@@ -396,7 +396,7 @@ private fun TopView(
                     }
                     if (direction != null) Text(
                         direction,
-                        Modifier.background(if (ahead) Brand else Color.White.copy(alpha = .92f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp)
+                        Modifier.background(if (ahead) Me else Color.White.copy(alpha = .92f), TagShape).padding(horizontal = 8.dp, vertical = 3.dp)
                             .semantics { liveRegion = LiveRegionMode.Polite },
                         fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (ahead) Color.White else Ink,
                     )
@@ -512,14 +512,14 @@ private fun Section(zone: PlanZone, target: FloorEstimate.Height?, mine: FloorEs
                 for (i in from until to) {
                     val f0 = i * floorM; val f1 = f0 + floorM
                     val hitT = overlaps(t, f0, f1); val hitMe = overlaps(me, f0, f1)
-                    val fill = when { hitT && hitMe -> null; hitT -> DangerSoft; hitMe -> BrandSoft; else -> null }
+                    val fill = when { hitT && hitMe -> null; hitT -> DangerSoft; hitMe -> MeSoft; else -> null }
                     if (fill != null) drawRect(fill, Offset(left, y(f1)), Size(bw, y(f0) - y(f1)))
                     if (hitT && hitMe) {
-                        drawRect(BrandSoft, Offset(left, y(f1)), Size(bw / 2, y(f0) - y(f1)))
+                        drawRect(MeSoft, Offset(left, y(f1)), Size(bw / 2, y(f0) - y(f1)))
                         drawRect(DangerSoft, Offset(left + bw / 2, y(f1)), Size(bw / 2, y(f0) - y(f1)))
                     }
                     drawLine(Line, Offset(left, y(f0)), Offset(right, y(f0)), u)
-                    label(floorLabel(if (i >= 0) i + 1 else i), 4 * u, y((i + .5) * floorM), if (hitT) Danger else if (hitMe) Brand else Muted, hitT || hitMe)
+                    label(floorLabel(if (i >= 0) i + 1 else i), 4 * u, y((i + .5) * floorM), if (hitT) Danger else if (hitMe) Me else Muted, hitT || hitMe)
                 }
                 drawLine(Line, Offset(left, y(to * floorM)), Offset(right, y(to * floorM)), u)
             } else {
@@ -539,10 +539,10 @@ private fun Section(zone: PlanZone, target: FloorEstimate.Height?, mine: FloorEs
                 label("동료 폰", right + 6 * u, y(it.centerM), Danger, true)
             }
             me?.let {
-                drawLine(Brand.copy(alpha = .45f), Offset(xMe, y(it.toM)), Offset(xMe, y(it.fromM)), 4 * u, cap = StrokeCap.Round)
+                drawLine(Me.copy(alpha = .45f), Offset(xMe, y(it.toM)), Offset(xMe, y(it.fromM)), 4 * u, cap = StrokeCap.Round)
                 val c = Offset(xMe, y(it.centerM))
-                drawCircle(Color.White, 9 * u, c); drawCircle(Brand, 7 * u, c)
-                label("나", right + 6 * u, y(it.centerM).let { yy -> if (t != null && kotlin.math.abs(yy - y(t.centerM)) < 14 * u) yy + 14 * u else yy }, Brand, true)
+                drawCircle(Color.White, 9 * u, c); drawCircle(Me, 7 * u, c)
+                label("나", right + 6 * u, y(it.centerM).let { yy -> if (t != null && kotlin.math.abs(yy - y(t.centerM)) < 14 * u) yy + 14 * u else yy }, Me, true)
             }
             // 높이 차 화살표: 내 높이에서 동료 폰 높이까지
             if (diffLabel != null && t != null && me != null) {

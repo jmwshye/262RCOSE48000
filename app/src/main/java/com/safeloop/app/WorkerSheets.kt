@@ -327,8 +327,9 @@ private fun recipientStatus(r:CallRecipient)=when{r.declinedAt!=null->"참여 �
  */
 @Composable fun DialAndAction(onDial:()->Unit,action:@Composable ()->Unit){
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-  Box(Modifier.weight(1f)){SLButton("119 전화",onDial,Modifier.dialButton(),color=Danger,icon="phone")}
-  Box(Modifier.weight(1f)){action()}
+  // 119는 늘 왼쪽 같은 자리에 있되, 이 단계의 주 버튼이 더 넓다(화면에 주 버튼 하나).
+  Box(Modifier.weight(.8f)){SLButton("119 전화",onDial,Modifier.dialButton(),color=Danger,icon="phone")}
+  Box(Modifier.weight(1.25f)){action()}
  }
 }
 @Composable private fun GoingToCall(c:WorkerCall,s:WorkerState,busy:Boolean,actions:WorkerActions,onRespond:(String,String?)->Unit){

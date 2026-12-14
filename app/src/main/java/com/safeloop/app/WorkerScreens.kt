@@ -61,7 +61,7 @@ data class WorkerActions(
   showsTasks(s,skippedTasks)->TodayTasks(s,{route->{onSheet(route)}},onSkip,onMonitoring)
   else->TodayWorking(s,now,onSheet,onMonitoring,highRiskCheck)
  }
- if(!pinned)TodayAction(s,skippedTasks,onSheet,onPage,now(),onMonitoring=onMonitoring)
+ if(!pinned)TodayAction(s,skippedTasks,onSheet,onPage,now(),onMonitoring=onMonitoring,inline=true)
 }
 
 // 출근하면 감시가 바로 켜지므로 감시 여부와 상관없이 할 일이 남았으면 1-2를 보인다. 감시 상태는 1-2 위쪽에 보인다.
@@ -78,8 +78,10 @@ internal fun todayCurrentTask(s:WorkerState):String?=when{
 private fun showsTasks(s:WorkerState,skipped:Boolean)=s.currentShift!=null&&!(s.checkCount==3&&(s.peerChecked||s.peerUnavailable()))&&!skipped
 
 // 오늘 탭의 주 버튼 하나. 글자를 크게 써도 스크롤 없이 보이도록 하단 탭 위에 고정한다.
-@Composable fun TodayAction(s:WorkerState,skipped:Boolean,onSheet:(String)->Unit,onPage:(WorkerPage)->Unit,now:Long=System.currentTimeMillis(),savingCheckIn:Boolean=false,onMonitoring:(Boolean)->Unit={}){
- if(s.todayShift==null&&savingCheckIn){Box(Modifier.fillMaxWidth().background(CanvasColor).padding(horizontal=20.dp,vertical=8.dp)){SLButton("출근 저장 중",{},enabled=false)};return}
+@Composable fun TodayAction(s:WorkerState,skipped:Boolean,onSheet:(String)->Unit,onPage:(WorkerPage)->Unit,now:Long=System.currentTimeMillis(),savingCheckIn:Boolean=false,onMonitoring:(Boolean)->Unit={},inline:Boolean=false){
+ // 아래에 고정할 때만 화면 옆 여백(20dp)을 둔다. 화면 안에 둘 때는 이미 여백이 있어 버튼이 좁아 보였다.
+ val side=if(inline)0.dp else 20.dp
+ if(s.todayShift==null&&savingCheckIn){Box(Modifier.fillMaxWidth().background(CanvasColor).padding(horizontal=side,vertical=8.dp)){SLButton("출근 저장 중",{},enabled=false)};return}
  val action: Pair<String,()->Unit> = when{
   s.loadingToday->return
   s.todayShift==null->"출근하기" to {onSheet("attendance")}
@@ -90,7 +92,7 @@ private fun showsTasks(s:WorkerState,skipped:Boolean)=s.currentShift!=null&&!(s.
   showsTasks(s,skipped)->if(todayCurrentTask(s)=="peer")"동료 찍기" to {onSheet("peer")} else "3가지 확인하기" to {onSheet("checklist")}
   else->return
  }
- Box(Modifier.fillMaxWidth().background(CanvasColor).padding(horizontal=20.dp,vertical=8.dp)){SLButton(action.first,action.second,icon=if(action.first=="감시 켜기")"activity" else null)}
+ Box(Modifier.fillMaxWidth().background(CanvasColor).padding(horizontal=side,vertical=8.dp)){SLButton(action.first,action.second,icon=if(action.first=="감시 켜기")"activity" else null)}
 }
 
 // 1-1 오늘 · 출근 전
@@ -147,12 +149,13 @@ private fun showsTasks(s:WorkerState,skipped:Boolean)=s.currentShift!=null&&!(s.
  * 아래 칸 막대는 오늘 할 일 몇 개 중 몇 개를 했는지다. 버튼은 넣지 않는다(F8).
  */
 @Composable internal fun TodayFocus(title:String,detail:String,total:Int,done:Int,warn:Boolean=false){
- val ink=if(warn)Ink else Color.White
- Column(Modifier.fillMaxWidth().background(if(warn)WarningYellow else Brand,SignShape).padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+ // 평소에는 판 없이 제목과 진행 줄만 둔다(먹색 판은 주 버튼과 헷갈렸다). 주의일 때만 노란 판이다.
+ val ink=Ink
+ Column(Modifier.fillMaxWidth().then(if(warn)Modifier.background(WarningYellow,SignShape).padding(14.dp) else Modifier),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Text(title.oneLine(),fontSize=HeadSize,lineHeight=HeadLine,fontWeight=FontWeight.Bold,color=ink,letterSpacing=(-.4).sp)
   if(detail.isNotBlank())Text(detail,fontSize=15.sp,lineHeight=22.sp,color=ink)
   Row(Modifier.fillMaxWidth().padding(top=4.dp).semantics(mergeDescendants=true){contentDescription="오늘 할 일 ${total}개 중 ${done}개 했어요"},horizontalArrangement=Arrangement.spacedBy(6.dp)){
-   repeat(total){i->Box(Modifier.weight(1f).height(8.dp).background(if(i<done)(if(warn)Ink else WarningYellow) else ink.copy(alpha=if(warn)0.18f else 0.3f),RoundedCornerShape(2.dp)))}
+   repeat(total){i->Box(Modifier.weight(1f).height(8.dp).background(if(i<done)(if(warn)Ink else Ok) else ink.copy(alpha=0.18f),RoundedCornerShape(2.dp)))}
   }
  }
 }

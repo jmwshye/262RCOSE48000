@@ -171,8 +171,8 @@ fun SiteView(model: SiteModel, guess: LocationGuess?, modifier: Modifier = Modif
             val plate = listOf(-half to -half, half to -half, half to half, -half to half).map { (x, y) -> at(x, y, z) }
             val path = Path().apply { moveTo(plate[0].x, plate[0].y); plate.drop(1).forEach { lineTo(it.x, it.y) }; close() }
             val mine = guess?.floor == f
-            drawPath(path, if (mine) BrandSoft else Color.White.copy(alpha = .85f))
-            drawPath(path, if (mine) Brand else Color(0xFFC9CBC4), style = Stroke(width = (if (mine) 2 else 1).dp.toPx()))
+            drawPath(path, if (mine) MeSoft else Color.White.copy(alpha = .85f))
+            drawPath(path, if (mine) Me else Color(0xFFC9CBC4), style = Stroke(width = (if (mine) 2 else 1).dp.toPx()))
             val label = labels.getValue(f)
             val corner = plate[3]
             drawText(label, topLeft = Offset(corner.x - label.size.width - 4.dp.toPx(), corner.y - label.size.height / 2))
@@ -181,7 +181,7 @@ fun SiteView(model: SiteModel, guess: LocationGuess?, modifier: Modifier = Modif
                 station.shot.heading?.let { h -> val rad = Math.toRadians(h.toDouble()); val tip = at(station.x + 2.6 * sin(rad), station.y + 2.6 * cos(rad), z); drawLine(Muted, center, tip, 1.5.dp.toPx()) }
                 val highlighted = mine && guess?.zone == station.shot.zone
                 drawCircle(Color.White, 5.5.dp.toPx(), center)
-                drawCircle(if (highlighted) Ok else Brand, 4.dp.toPx(), center)
+                drawCircle(if (highlighted) Ok else Me, 4.dp.toPx(), center)
             }
         }
         if (model.shots.isEmpty()) {
