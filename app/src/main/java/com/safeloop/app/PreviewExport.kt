@@ -47,7 +47,8 @@ internal fun createPreviewExport(directory:File, state:WorkerState, from:String,
     }
     require(format=="pdf")
     val monthly = callId=="monthly"
-    val lines = if(monthly) monthlyLines(monthlySummary(state,from)) else if(callId!=null) previewIncidentLines(state.calls.first { it.id==callId }) else buildList {
+    val history = callId=="history"
+    val lines = if(monthly) monthlyLines(monthlySummary(state,from)) else if(history) historyPreviewLines(filtered,from,to) else if(callId!=null) previewIncidentLines(state.calls.first { it.id==callId }) else buildList {
         add("기간 · $from ~ $to")
         add("예상 일당은 실제 지급액과 다를 수 있어요.")
         for(record in filtered.work.sortedBy{it.day}){
@@ -63,7 +64,7 @@ internal fun createPreviewExport(directory:File, state:WorkerState, from:String,
         for((index,chunk) in rows.chunked(28).withIndex()){
             val page=document.startPage(PdfDocument.PageInfo.Builder(595,842,index+1).create())
             val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{ textSize=19f }
-            page.canvas.drawText("안전고리 · "+(if(monthly)"월간 근로일·안전확인 집계" else if(callId==null)"근로 기록" else "사고 경위 보고서")+" · 체험",32f,50f,paint)
+            page.canvas.drawText("안전고리 · "+(if(monthly)"월간 근로일·안전확인 집계" else if(history)"디지털 근로·안전 이력서" else if(callId==null)"근로 기록" else "사고 경위 보고서")+" · 체험",32f,50f,paint)
             paint.textSize=13f
             chunk.forEachIndexed { row,line -> page.canvas.drawText(line,32f,88f+row*26,paint) }
             document.finishPage(page)
@@ -71,4 +72,31 @@ internal fun createPreviewExport(directory:File, state:WorkerState, from:String,
         file.outputStream().use { document.writeTo(it) }
     } finally { document.close() }
     return file
+}
+
+/** 12/14 디지털 근로·안전 이력서(체험). 실제 문서는 서버가 만든다(표·근거·지문). 체험은 같은 순서로 줄만 적는다. */
+internal val historyUseLines=listOf(
+    "산재 요양급여 신청 · 산업재해보상보험법 제41조",
+    "산업재해조사표와 대조 · 산업안전보건법 제57조, 시행규칙 제73조",
+    "고용보험 일용근로 내역 대조 · 고용보험법 제15조, 제17조",
+    "퇴직공제 근로일수 대조 · 건설근로자의 고용개선 등에 관한 법률",
+    "임금명세서 근로일수·시간 대조 · 근로기준법 제48조 제2항",
+    "내 기록을 받을 권리 · 개인정보 보호법 제35조, 제35조의2",
+    "전자 기록의 효력 · 전자문서 및 전자거래 기본법 제4조",
+)
+internal fun historyPreviewLines(state:WorkerState,from:String,to:String):List<String> = buildList {
+    add("체험 문서예요. 실제 현장 기록이 아니에요.")
+    add("기간 · $from ~ $to")
+    add("")
+    add("1. 근로 이력")
+    for(record in state.work.sortedBy{it.day}) add("${record.day}   ${clockText(record.start)} ~ ${clockText(record.end)}")
+    if(state.work.isEmpty()) add("선택한 기간에 출근 기록이 없어요.")
+    add("")
+    add("2. 사고·긴급 대응 기록")
+    val mine=state.calls.filter{it.isSubject(state.uid)}
+    if(mine.isEmpty()) add("이 기간에 기록이 없어요.")
+    mine.forEach{ addAll(previewIncidentLines(it)); add("") }
+    add("3. 이 문서를 쓰는 곳과 근거")
+    historyUseLines.forEach{ add("· "+it) }
+    add("앱 기록을 정리한 참고 자료예요. 공적 증명서가 아니고, 받아들일지는 각 기관이 판단해요.")
 }

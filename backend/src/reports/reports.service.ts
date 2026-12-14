@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import {
   and,
@@ -33,6 +34,14 @@ import {
   type ReportSection,
   wageNote,
 } from './report-formats.js';
+import {
+  historyLawCheck,
+  historyNotice,
+  historyTotals,
+  historyUses,
+  incidentTimeline,
+  type HistoryDoc,
+} from './history-report.js';
 
 type Reader = Pick<DatabaseService['db'], 'select'>;
 type Tx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -545,6 +554,144 @@ export class ReportsService {
           ],
         };
         return { data, file };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+  }
+  /**
+   * 디지털 근로·안전 이력서(12/14). 본인은 모든 현장, 반장은 자기 현장의 그 작업자 기록만 받는다.
+   * 위험 신고는 익명 신고자를 드러낼 수 있어 넣지 않는다. 예상 일당은 실제 지급액이 아니라 넣지 않는다.
+   */
+  async history(
+    viewerId: string,
+    period: Period,
+    siteId?: string,
+    targetId?: string,
+  ) {
+    const userId = targetId ?? viewerId;
+    if (!siteId && viewerId !== userId) throw new ForbiddenException();
+    return this.database.db.transaction(
+      async (db) => {
+        let siteScope: string | null = null;
+        if (siteId) {
+          const site =
+            viewerId === userId
+              ? await requireSiteMember(db, siteId, userId)
+              : await requireSiteForeman(db, siteId, viewerId);
+          if (viewerId !== userId) await requireSiteMember(db, siteId, userId);
+          siteScope = site.name;
+        }
+        const [worker] = await db
+          .select({ name: users.name })
+          .from(users)
+          .where(eq(users.id, userId));
+        if (!worker) throw new ForbiddenException();
+        const shifts = await shiftsIn(db, period, siteId, userId);
+        const start = new Date(period.from + 'T00:00:00+09:00');
+        const end = new Date(
+          Date.parse(period.to + 'T00:00:00+09:00') + 86_400_000,
+        );
+        const incidents = await db
+          .select({
+            id: calls.id,
+            siteId: calls.siteId,
+            siteName: sites.name,
+            zone: calls.zone,
+            source: calls.source,
+            status: calls.status,
+            createdAt: calls.createdAt,
+            peakG: calls.peakG,
+            workerResponse: calls.workerResponse,
+            workerRespondedAt: calls.workerRespondedAt,
+            escalatedAt: calls.escalatedAt,
+            acceptedAt: calls.acceptedAt,
+            arrivedAt: calls.arrivedAt,
+            observation: calls.observation,
+            observedAt: calls.observedAt,
+            resolution: calls.resolution,
+            closedAt: calls.closedAt,
+          })
+          .from(calls)
+          .leftJoin(sites, eq(sites.id, calls.siteId))
+          .where(
+            and(
+              eq(calls.workerId, userId),
+              siteId ? eq(calls.siteId, siteId) : undefined,
+              gte(calls.createdAt, start),
+              lt(calls.createdAt, end),
+            ),
+          )
+          .orderBy(asc(calls.createdAt));
+        const evidence = await evidenceFor(db, [...shifts, ...incidents]);
+        const human = evidence.events.filter(
+          (e) => e.source === 'human',
+        ).length;
+        // 같은 기록이면 같은 지문. 기간·작업자·근무·사건·원본 기록 해시·정정 상태로 만든다.
+        const fingerprint = createHash('sha256')
+          .update(
+            JSON.stringify({
+              period,
+              userId,
+              siteId: siteId ?? null,
+              shifts: shifts.map((s) => [
+                s.id,
+                s.checkedInAt,
+                s.checkedOutAt,
+                s.safetyCheckAt,
+                s.mutuallyChecked,
+                s.photoConfirmed,
+              ]),
+              incidents: incidents.map((i) => [i.id, i.status, i.closedAt]),
+              events: evidence.events.map((e) => e.hash),
+              corrections: evidence.corrections.map((c) => [c.id, c.status]),
+            }),
+          )
+          .digest('hex');
+        const doc: HistoryDoc = {
+          documentId:
+            'H-' +
+            period.from.replaceAll('-', '').slice(2) +
+            '-' +
+            fingerprint.slice(0, 8).toUpperCase(),
+          fingerprint,
+          generatedAt: new Date(),
+          period,
+          workerName: worker.name,
+          siteScope,
+          shifts,
+          incidents: incidents.map(({ siteId: _site, ...i }) => i),
+          events: {
+            total: evidence.events.length,
+            human,
+            system: evidence.events.length - human,
+          },
+          corrections: evidence.corrections,
+          // 이력서에는 일당을 넣지 않으므로 일당 미입력 안내는 뺀다.
+          gaps: gapsFor(shifts, evidence).filter((g) => !g.startsWith('예상 일당')),
+        };
+        const data = {
+          kind: 'history',
+          documentId: doc.documentId,
+          fingerprint,
+          generatedAt: doc.generatedAt,
+          period,
+          userId,
+          siteScope,
+          workerName: worker.name,
+          totals: historyTotals(doc),
+          shifts,
+          incidents: doc.incidents.map((i) => ({
+            ...i,
+            timeline: incidentTimeline(i),
+          })),
+          events: doc.events,
+          corrections: doc.corrections,
+          dataGaps: doc.gaps,
+          uses: historyUses,
+          notice: historyNotice,
+          lawCheck: historyLawCheck,
+        };
+        return { data, doc };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
