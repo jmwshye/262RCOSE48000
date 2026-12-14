@@ -67,16 +67,16 @@ export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClic
     g.clearLayers();
 
     if (plan.boundary.length >= 2) {
-      L.polygon(plan.boundary.map(ll), { color: '#1E252D', weight: 2, dashArray: '6 5', fill: false, interactive: false }).addTo(g);
+      L.polygon(plan.boundary.map(ll), { color: '#14181C', weight: 2, dashArray: '6 5', fill: false, interactive: false }).addTo(g);
     }
     for (const z of plan.zones) {
       const lab = labels?.[z.name];
       const selected = z.id === selectedZoneId;
       const poly = L.polygon(z.polygon.map(ll), {
-        color: lab?.alert ? '#C0352B' : selected ? '#234684' : '#2E5AA8',
+        color: lab?.alert ? '#C4161C' : selected ? '#14181C' : '#4A535C',
         weight: lab?.alert || selected ? 3 : 1.5,
-        fillColor: '#2E5AA8',
-        fillOpacity: selected ? 0.16 : 0.07,
+        fillColor: '#14181C',
+        fillOpacity: selected ? 0.12 : 0.04,
       }).addTo(g);
       poly.on('click', (e) => {
         if (handlers.current.onZoneClick) {
@@ -90,7 +90,7 @@ export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClic
 
     if (draft && draft.points.length) {
       const pts = draft.points.map(ll);
-      const color = draft.kind === 'boundary' ? '#1E252D' : '#2E5AA8';
+      const color = draft.kind === 'boundary' ? '#14181C' : '#4A535C';
       const shape = draft.points.length >= 3 ? L.polygon(pts, { color, weight: 2, fillOpacity: 0.08 }) : L.polyline(pts, { color, weight: 2 });
       shape.addTo(g);
       draft.points.forEach((p, i) => {

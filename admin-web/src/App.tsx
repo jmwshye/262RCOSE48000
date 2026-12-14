@@ -163,7 +163,7 @@ export default function App() {
         <a className="brand" href="#/dashboard">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="30" height="30">
-              <circle cx="12" cy="16" r="7.5" fill="none" stroke="#F2B61C" strokeWidth="3.2" />
+              <circle cx="12" cy="16" r="7.5" fill="none" stroke="#FFC20E" strokeWidth="3.2" />
               <circle cx="20" cy="16" r="7.5" fill="none" stroke="#fff" strokeWidth="3.2" />
             </svg>
           </span>
