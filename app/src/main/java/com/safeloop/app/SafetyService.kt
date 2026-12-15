@@ -66,7 +66,7 @@ class SafetyService : Service(), SensorEventListener {
         val canShare = !preview && hasLocationPermission()
         val notification = NotificationCompat.Builder(this, "monitor").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(monitoringTitle(prefs.getBoolean("previewMonitoring", false)))
-            .setContentText(if (canShare) "근무 중 최근 위치는 동료를 부를 때 써요." else "휴대폰을 몸에 휴대하세요.")
+            .setContentText(if (canShare) "출근 중 최근 위치를 현장 반장이 도면에서 봐요." else "휴대폰을 몸에 휴대하세요.")
             .setOngoing(true).setContentIntent(open).addAction(0, "감시 종료", stop).build()
         // 위치 유형은 위치 권한이 있고 앱이 앞에 있을 때만 켤 수 있다. 시스템이 뒤에서 다시 켤 때 막히면 위치 없이 감시한다.
         var shareLocation = false

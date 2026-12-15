@@ -545,3 +545,71 @@ td.slow { background: var(--warn-soft); color: var(--warn-ink); font-weight: 600
 .signin-box h1 { font-size: 26px; font-weight: 800; }
 .signin-box .desc { margin: 6px 0 18px; }
 .signin-demo { margin: 28px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
+
+/* W-10 실시간 위치. 색은 호출(빨강)과 경계 밖(노랑)에만 쓴다. */
+.map-plain { background: #fff; }
+.live-updated { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.live-updated.late { color: var(--warn-ink); font-weight: 700; }
+.live-call {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; padding: 0 14px; margin-bottom: 12px;
+  background: var(--surface); border: 2px solid var(--danger); border-radius: 4px; text-align: left; font-size: 14px; color: var(--ink);
+}
+.live-call b { color: var(--danger); }
+.live-lost { margin: 0 0 12px; }
+.live-grid { display: grid; grid-template-columns: minmax(0, 68fr) minmax(360px, 32fr); gap: 16px; height: calc(100vh - 360px); min-height: 440px; }
+.live-map { position: relative; border: 1px solid var(--line); background: #fff; min-height: 0; }
+.live-map .map { border: 0; }
+.live-map > .empty { display: grid; place-content: center; gap: 12px; height: 100%; }
+.live-fit { position: absolute; top: 10px; right: 10px; z-index: 1000; }
+.live-legend {
+  position: absolute; left: 10px; bottom: 10px; z-index: 1000; margin: 0; padding: 8px 10px; list-style: none;
+  background: #fff; border: 1px solid var(--line); font-size: 12px; color: var(--ink-2); display: grid; gap: 4px;
+}
+.live-legend li { display: flex; align-items: center; gap: 8px; }
+.live-none { position: absolute; inset: 0; z-index: 900; display: grid; place-content: center; margin: 0; padding: 24px; text-align: center; color: var(--muted); pointer-events: none; }
+.live-list { overflow-y: auto; border: 1px solid var(--line); background: #fff; min-height: 0; }
+.live-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 10px 12px 6px; background: #fff; border-bottom: 1px solid var(--line-2); font-size: 12px; font-weight: 800; color: var(--muted); }
+.live-row { display: grid; gap: 3px; width: 100%; min-height: 52px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line-2); background: #fff; text-align: left; color: var(--ink); }
+.live-row:hover, .live-row.on { background: var(--line-2); }
+.live-row-top { display: flex; align-items: center; gap: 8px; }
+.live-row-top b { font-size: 14px; }
+.live-row-top span { font-size: 12.5px; color: var(--muted); }
+.live-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 20px; font-size: 12.5px; }
+.live-row-sub.muted { color: var(--muted); }
+.live-state { font-weight: 700; }
+.live-basis { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+@media (max-width: 1360px) { .live-grid { grid-template-columns: minmax(0, 62fr) minmax(340px, 38fr); } }
+@media (max-width: 900px) { .live-grid { grid-template-columns: 1fr; height: auto; } .live-map { height: 420px; } .live-list { max-height: 520px; } }
+
+/* 목록과 범례의 작은 모양 */
+.dot, .ring { display: inline-block; flex: none; width: 12px; height: 12px; }
+.dot-fresh { border-radius: 50%; background: var(--ink); }
+.dot-stale { border-radius: 50%; border: 2px solid var(--faint); background: #fff; }
+.dot-calling { border-radius: 50%; background: var(--danger); }
+.dot-responding { width: 10px; height: 10px; margin: 1px; background: var(--ink); transform: rotate(45deg); }
+.dot-outside { width: 14px; background: var(--warn-ink); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.dot-lost, .dot-not_carried, .dot-no_location, .dot-uncertain { height: 2px; background: var(--faint); }
+.ring { border-radius: 50%; border: 1px dashed var(--faint); }
+
+/* 도면 위 점. 아이콘 크기를 0으로 두고 가운데를 좌표에 맞춘다. */
+.pin-wrap { background: none; border: 0; }
+.pin { position: relative; cursor: pointer; }
+.pin i { position: absolute; left: 0; top: 0; display: block; transform: translate(-50%, -50%); }
+.pin-fresh i { width: 12px; height: 12px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px #fff; }
+.pin-stale i { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid var(--faint); }
+.pin-calling i { width: 18px; height: 18px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--danger); }
+.pin-responding i { width: 12px; height: 12px; background: var(--ink); transform: translate(-50%, -50%) rotate(45deg); box-shadow: 0 0 0 2px #fff; }
+.pin-outside i { width: 16px; height: 14px; background: var(--warn-ink); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.pin-outside i::after { content: ''; position: absolute; inset: 4px 4px 2px; background: var(--warn); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.pin.selected i { outline: 3px solid var(--ink); outline-offset: 3px; }
+.pin.faded i { opacity: 0.4; }
+.pin-name { position: absolute; left: 11px; top: -9px; font-size: 12px; font-weight: 700; color: var(--ink); white-space: nowrap; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
+.pin-calling .pin-name { left: 17px; color: var(--danger); }
+.pin-stale .pin-name, .pin.faded .pin-name { color: var(--faint); }
+.pin-name.hover { display: none; }
+.pin:hover .pin-name.hover, .pin.selected .pin-name.hover { display: block; }
+.pin-group { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; cursor: pointer; color: var(--ink); }
+.pin-group.faded { border-color: var(--faint); color: var(--faint); }
+.pin-list { position: absolute; left: 16px; top: -12px; display: grid; background: #fff; border: 1px solid var(--ink); }
+.pin-list button { padding: 5px 12px; border: 0; border-bottom: 1px solid var(--line-2); background: #fff; font-size: 12.5px; text-align: left; white-space: nowrap; cursor: pointer; }
+.pin-list button:hover { background: var(--line-2); }

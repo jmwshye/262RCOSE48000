@@ -560,6 +560,43 @@ test(
           ).includes('latitude'),
           false,
         );
+        // 실시간 위치 도면: 그 현장 반장만, 출근 중인 사람만, 받은 지 5분 안의 위치만 준다.
+        const livePath = sitePath + '/live-locations';
+        assert.equal((await get(livePath, southForeman.token)).status, 403);
+        assert.equal((await get(livePath, first.token)).status, 403);
+        await db.query(
+          `UPDATE shift_devices SET state='carried', observed_at=now(), received_at=now(),
+           location=jsonb_build_object('latitude',37.5,'longitude',127.03,'accuracyMeters',12,'capturedAt',now()::text)
+           WHERE attendance_id=$1`,
+          [firstShift.id],
+        );
+        const live = await get(livePath, northForeman.token);
+        assert.equal(live.status, 200);
+        assert.ok(Date.parse(live.body.now));
+        const mine = live.body.workers.find((w) => w.userId === first.user.id);
+        assert.equal(mine.device.state, 'carried');
+        assert.deepEqual(
+          [
+            mine.location.latitude,
+            mine.location.longitude,
+            mine.location.accuracyM,
+          ],
+          [37.5, 127.03, 12],
+        );
+        assert.equal(mine.call, null);
+        assert.equal(
+          live.body.workers.some((w) => w.userId === northForeman.user.id),
+          false,
+        );
+        await db.query(
+          "UPDATE shift_devices SET received_at=now()-interval '6 minutes' WHERE attendance_id=$1",
+          [firstShift.id],
+        );
+        const stale = (
+          await get(livePath, northForeman.token)
+        ).body.workers.find((w) => w.userId === first.user.id);
+        assert.equal(stale.location, null);
+        assert.ok(stale.device);
       },
     );
 

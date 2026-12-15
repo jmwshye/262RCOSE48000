@@ -107,6 +107,10 @@ export class SiteTeamController {
   workers(@Req() r: AuthenticatedRequest, @Param('siteId') site: string) {
     return this.work.workers(id(site), r.user.id);
   }
+  @Get('live-locations')
+  liveLocations(@Req() r: AuthenticatedRequest, @Param('siteId') site: string) {
+    return this.work.liveLocations(id(site), r.user.id);
+  }
   @Put('buddy-assignment')
   pair(
     @Req() r: AuthenticatedRequest,

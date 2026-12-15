@@ -234,7 +234,7 @@ class WorkerController(private val app:Application):AndroidViewModel(app) {
  fun setMonitoring(enabled:Boolean)=action {
   require(!enabled||state.currentShift!=null){"먼저 출근을 기록해 주세요."}
   if(enabled)startMonitoring() else{monitoringPrefs.edit().putBoolean("previewMonitoring",state.preview).putString("attendanceId",state.currentShift?.id).putString("deviceState",state.deviceState).apply();app.stopService(Intent(app,SafetyService::class.java));update(state.copy(monitoring=false))}
- feedback=when{!enabled->"움직임 감시를 종료했어요.";state.preview->"감시 중에는 휴대폰을 몸에 휴대해 주세요.";else->"감시 중에는 휴대폰을 몸에 휴대해 주세요. 위치 권한이 있으면 동료 호출에 최근 위치를 사용해요."}
+ feedback=when{!enabled->"움직임 감시를 종료했어요.";state.preview->"감시 중에는 휴대폰을 몸에 휴대해 주세요.";else->"감시 중에는 휴대폰을 몸에 휴대해 주세요. 위치 권한이 있으면 최근 위치를 현장 반장이 도면에서 보고, 동료를 부를 때도 써요."}
  }
  // 감시를 켜는 것은 지금 폰을 몸에 지녔다는 뜻이다. 휴대 상태를 따로 누르지 않아도 휴대 중으로 보낸다.
  private suspend fun startMonitoring(){

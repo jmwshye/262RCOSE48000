@@ -10,6 +10,7 @@ import {
   users,
   workPrompts,
 } from '../database/schema.js';
+import { incidents } from '../database/incident-schema.js';
 import { IncidentService } from '../incidents/incident.service.js';
 import { candidateLocationMaxAgeMs } from '../incidents/candidate-selection.js';
 import { appendEvent, bindPhoto } from '../records/records.js';
@@ -582,6 +583,96 @@ export class WorkflowService {
                   byShift.get(prompt.attendanceId) ?? [],
                 )
               : null,
+          };
+        },
+      ),
+    };
+  }
+
+  /**
+   * 관리자 웹 실시간 위치 도면(W-10). 출근 중인 사람의 마지막 휴대 보고와 위치 하나만 준다(지나온 길 없음).
+   * 받은 지 5분 넘은 위치는 내보내지 않는다. 퇴근하면 휴대 보고가 지워져 응답에서 빠진다.
+   * 상태(최신·오래됨·끊김 등) 판정은 서버 now를 기준으로 웹이 한다.
+   */
+  async liveLocations(siteId: string, userId: string) {
+    const db = this.database.db;
+    const site = await requireSiteForeman(db, siteId, userId);
+    const now = new Date();
+    const rows = await db
+      .select({
+        userId: users.id,
+        name: users.name,
+        profileOccupation: siteMemberships.occupation,
+        shift: attendances,
+        device: shiftDevices,
+      })
+      .from(attendances)
+      .innerJoin(users, eq(users.id, attendances.userId))
+      .leftJoin(
+        siteMemberships,
+        and(
+          eq(siteMemberships.siteId, attendances.siteId),
+          eq(siteMemberships.userId, attendances.userId),
+        ),
+      )
+      .leftJoin(shiftDevices, eq(shiftDevices.attendanceId, attendances.id))
+      .where(
+        and(
+          eq(attendances.siteId, siteId),
+          isNull(attendances.checkedOutAt),
+          ne(attendances.userId, site.foremanUserId),
+        ),
+      )
+      .orderBy(asc(users.name), asc(users.id));
+    const open = await db
+      .select({
+        id: incidents.id,
+        workerId: incidents.workerId,
+        responderId: incidents.responderId,
+      })
+      .from(incidents)
+      .where(and(eq(incidents.siteId, siteId), isNull(incidents.closedAt)));
+    const calls = new Map<
+      string,
+      { incidentId: string; role: 'subject' | 'responder' }
+    >();
+    for (const call of open) {
+      if (call.responderId)
+        calls.set(call.responderId, { incidentId: call.id, role: 'responder' });
+      calls.set(call.workerId, { incidentId: call.id, role: 'subject' });
+    }
+    return {
+      now: now.toISOString(),
+      workers: rows.map(
+        ({ userId: worker, name, profileOccupation, shift, device }) => {
+          const fix = device?.location;
+          const fresh =
+            device &&
+            fix &&
+            now.valueOf() - device.receivedAt.valueOf() < freshnessMs;
+          return {
+            userId: worker,
+            name,
+            occupation: shift.occupation ?? profileOccupation ?? null,
+            attendanceId: shift.id,
+            checkedInAt: shift.checkedInAt,
+            zone: shift.zone ?? null,
+            device: device
+              ? {
+                  state: device.state,
+                  observedAt: device.observedAt,
+                  receivedAt: device.receivedAt,
+                }
+              : null,
+            location: fresh
+              ? {
+                  latitude: fix.latitude,
+                  longitude: fix.longitude,
+                  accuracyM: fix.accuracyMeters,
+                  capturedAt: fix.capturedAt,
+                }
+              : null,
+            call: calls.get(worker) ?? null,
           };
         },
       ),

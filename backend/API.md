@@ -441,6 +441,20 @@
 | `locationStatus`, `device`, `checkInStatus` | 출근 위치 판정, 기기 상태, 최근 안전 확인 상태 |
 | `peerStatus` | `pending` 대기 · `mismatch` 불일치 · `statement_only` 진술 확인 · `photo_confirmed` 사진 확인 |
 
+**실시간 위치** · `GET /sites/{siteId}/live-locations`
+
+- **권한** 그 현장 반장만. 아니면 `403`. 반장 본인은 응답에 없음
+- **범위** 퇴근하지 않은 출근 기록만. 사람마다 앱이 30초마다 보낸 마지막 휴대 보고와 위치 한 건(지나온 길 없음). 퇴근하면 휴대 보고가 지워져 빠짐
+- **응답** `now`(서버 시각, 웹은 이 시각으로 위치 나이를 계산)와 `workers[]`
+
+| 작업자 필드 | 뜻 |
+| --- | --- |
+| `userId`, `name`, `occupation`, `attendanceId`, `checkedInAt` | 작업자와 출근 기록 |
+| `zone` | 출근 때 고른 구역(사람이 고른 값). 없으면 `null` |
+| `device` | `state`(`carried`/`not_carried`, 2분 규칙을 적용하지 않은 원래 값), `observedAt`, `receivedAt`. 출근 뒤 보고가 없으면 `null` |
+| `location` | `latitude`, `longitude`, `accuracyM`(m), `capturedAt`. 시스템 추정. 받은 지 5분 넘었거나 권한·휴대 안 함으로 없으면 `null` |
+| `call` | 닫히지 않은 호출의 `incidentId`와 `role`(`subject` 호출 대상 · `responder` 가는 중). 없으면 `null` |
+
 **점검 확인 요청 목록** · `GET /sites/{siteId}/safety-requests`
 
 - **응답** `requests[]`에 `attendanceId`, 세 점검 답변, `requestedAt`(요청 시각), `acknowledgedAt`(확인 시각).

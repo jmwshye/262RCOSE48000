@@ -6,6 +6,7 @@ import type { SitePlan } from './types';
 import { STATUS_LABEL, elapsed } from './format';
 import { Dashboard } from './pages/Dashboard';
 import { ZoneBoardPage } from './pages/ZoneBoard';
+import { LiveLocationPage } from './pages/LiveLocation';
 import { SitePlanEditor } from './pages/SitePlanEditor';
 import { CallDetail } from './pages/CallDetail';
 import { CallsPage, RisksPage, TimelinePage, WorkersPage } from './pages/Lists';
@@ -15,18 +16,19 @@ import { Reports } from './pages/Reports';
 import { makeActions } from './data/actions';
 
 export type Route =
-  | { page: 'dashboard' | 'zones' | 'plan' | 'calls' | 'risks' | 'workers' | 'timeline' | 'work' | 'reports' | 'connect' }
+  | { page: 'dashboard' | 'live' | 'zones' | 'plan' | 'calls' | 'risks' | 'workers' | 'timeline' | 'work' | 'reports' | 'connect' }
   | { page: 'call'; id: string };
 
 const parse = (h: string): Route => {
   const [page, id] = h.replace(/^#\/?/, '').split('/');
   if (page === 'call' && id) return { page: 'call', id };
-  const pages = ['dashboard', 'zones', 'plan', 'calls', 'risks', 'workers', 'timeline', 'work', 'reports', 'connect'] as const;
+  const pages = ['dashboard', 'live', 'zones', 'plan', 'calls', 'risks', 'workers', 'timeline', 'work', 'reports', 'connect'] as const;
   return { page: (pages as readonly string[]).includes(page) ? (page as (typeof pages)[number]) : 'dashboard' };
 };
 const hashOf = (r: Route) => (r.page === 'call' ? `#/call/${r.id}` : `#/${r.page}`);
 
 const I = {
+  pin: 'M12 21s-6.5-6.2-6.5-11A6.5 6.5 0 0 1 18.5 10c0 4.8-6.5 11-6.5 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   dash: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
   zones: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16',
   plan: 'M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4',
@@ -99,6 +101,7 @@ function Workspace({ source, setSource, signOut }: { source: Source; setSource: 
 
   const nav: { r: Route; label: string; icon: string; badge?: ReactNode; code: string }[] = [
     { r: { page: 'dashboard' }, label: '현장 대시보드', icon: I.dash, code: 'W-1' },
+    { r: { page: 'live' }, label: '실시간 위치', icon: I.pin, code: 'W-10' },
     { r: { page: 'zones' }, label: '동·층 현황판', icon: I.zones, code: 'W-9' },
     { r: { page: 'calls' }, label: '호출 기록', icon: I.call, code: 'W-7', badge: active.length ? <span className="nav-badge danger">{active.length}</span> : null },
     { r: { page: 'risks' }, label: '위험 신고 · 조치', icon: I.risk, code: 'W-3', badge: openRisks ? <span className="nav-badge">{openRisks}</span> : null },
@@ -119,6 +122,9 @@ function Workspace({ source, setSource, signOut }: { source: Source; setSource: 
   else if (!s) body = <div className="loading">{error ? <p className="note note-danger">{error}</p> : '불러오는 중…'}</div>;
   else
     switch (route.page) {
+      case 'live':
+        body = <LiveLocationPage source={source} plan={plan} go={go} />;
+        break;
       case 'zones':
         body = <ZoneBoardPage s={s} plan={plan} loadedAt={loadedAt} now={now} go={go} />;
         break;

@@ -1,8 +1,9 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { centroid } from '../geo';
 import type { LatLng, SitePlan } from '../types';
+import { clusterPoints, type LiveState } from '../liveLocation';
 
 export type ZoneLabel = { title: string; lines?: string[]; alert?: boolean };
 
@@ -18,27 +19,46 @@ type Props = {
   onDraftMove?: (index: number, p: LatLng) => void;
   onZoneClick?: (id: string) => void;
   height?: number | string;
+  /** 바탕 지도 타일. false면 경계와 동 윤곽만 흰 바탕에 그린다 */
+  tiles?: boolean;
+  /** 작업자 점(실시간 위치 도면). 화면 24px 안에 모인 점은 숫자 원으로 묶는다 */
+  markers?: MapMarker[];
+  onMarkerClick?: (id: string) => void;
+  /** 이 점으로 지도를 옮긴다 */
+  focusId?: string | null;
+  /** 값이 바뀌면 부지에 다시 맞춘다 */
+  fitKey?: number;
 };
+
+export type MapMarker = { id: string; at: LatLng; state: LiveState; name: string; ringM: number | null; label: boolean; selected: boolean; faded: boolean };
 
 const ll = (p: LatLng): L.LatLngExpression => [p.latitude, p.longitude];
 const toP = (x: L.LatLng): LatLng => ({ latitude: x.lat, longitude: x.lng });
 
-export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClick, onDraftMove, onZoneClick, height = 420 }: Props) {
+export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClick, onDraftMove, onZoneClick, height = 420, tiles = true, markers, onMarkerClick, focusId, fitKey }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
+  const people = useRef<L.LayerGroup | null>(null);
+  const [zoom, setZoom] = useState(0);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const fitted = useRef(false);
   const fit = useRef<() => void>(() => {});
-  const handlers = useRef({ onMapClick, onDraftMove, onZoneClick });
-  handlers.current = { onMapClick, onDraftMove, onZoneClick };
+  const handlers = useRef({ onMapClick, onDraftMove, onZoneClick, onMarkerClick });
+  handlers.current = { onMapClick, onDraftMove, onZoneClick, onMarkerClick };
 
   useEffect(() => {
     if (!box.current || map.current) return;
-    const m = L.map(box.current, { zoomControl: true, attributionControl: true, doubleClickZoom: false });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(m);
+    const m = L.map(box.current, { zoomControl: true, attributionControl: tiles, doubleClickZoom: false, maxZoom: 21 });
+    if (tiles) {
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors',
+      }).addTo(m);
+    } else {
+      // 타일 없이 도면만: 와이파이가 끊겨도 그려지고, 타일 서버에 현장 좌표를 묻지 않는다.
+      L.control.scale({ imperial: false, position: 'bottomright' }).addTo(m);
+    }
     m.setView(center ? ll(center) : [37.5665, 126.978], center ? 17 : 12);
     m.on('click', (e: L.LeafletMouseEvent) => handlers.current.onMapClick?.(toP(e.latlng)));
     // 사람이 지도를 움직이기 전까지는 크기가 바뀔 때마다 부지에 다시 맞춘다
@@ -47,6 +67,11 @@ export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClic
     m.on('dragstart', touched);
     m.zoomControl?.getContainer()?.addEventListener('click', touched);
     layer.current = L.layerGroup().addTo(m);
+    people.current = L.layerGroup().addTo(m);
+    m.on('zoomend', () => {
+      setZoom(m.getZoom());
+      setOpenGroup(null);
+    });
     map.current = m;
     const ro = new ResizeObserver(() => {
       m.invalidateSize();
@@ -114,11 +139,73 @@ export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClic
     if (!fitted.current) fit.current();
   }, [plan, labels, draft, selectedZoneId]);
 
+  // 작업자 점. 확대 단계가 바뀌면 화면 거리가 달라지므로 다시 묶는다.
+  useEffect(() => {
+    const m = map.current, g = people.current;
+    if (!m || !g) return;
+    g.clearLayers();
+    if (!markers?.length) return;
+    for (const p of markers) {
+      if (p.ringM) L.circle(ll(p.at), { radius: p.ringM, color: '#7D868F', weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(g);
+    }
+    const byId = new Map(markers.map((p) => [p.id, p]));
+    const groups = clusterPoints(markers.map((p) => {
+      const pt = m.latLngToContainerPoint(ll(p.at));
+      return { id: p.id, x: pt.x, y: pt.y, state: p.state, name: p.name };
+    }));
+    for (const group of groups) {
+      const lead = byId.get(group.members[0].id)!;
+      if (group.members.length === 1) {
+        const mk = L.marker(ll(lead.at), {
+          icon: L.divIcon({ className: 'pin-wrap', html: pinHtml(lead), iconSize: [0, 0] }),
+          zIndexOffset: lead.state === 'calling' ? 1000 : lead.selected ? 500 : 0,
+          title: lead.name,
+        }).addTo(g);
+        mk.on('click', () => handlers.current.onMarkerClick?.(lead.id));
+        continue;
+      }
+      const members = group.members.map((x) => byId.get(x.id)!);
+      const faded = members.every((x) => x.state === 'stale' || x.faded);
+      const key = members.map((x) => x.id).join(',');
+      const names = openGroup === key ? `<div class="pin-list">${members.map((x) => `<button data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>` : '';
+      const mk = L.marker(ll(lead.at), {
+        icon: L.divIcon({ className: 'pin-wrap', html: `<div class="pin-group${faded ? ' faded' : ''}">${members.length}</div>${names}`, iconSize: [0, 0] }),
+        zIndexOffset: 800,
+        title: members.map((x) => x.name).join(', '),
+      }).addTo(g);
+      mk.on('click', (e) => {
+        const id = (e.originalEvent?.target as HTMLElement | null)?.dataset?.id;
+        if (id) handlers.current.onMarkerClick?.(id);
+        else setOpenGroup((o) => (o === key ? null : key));
+      });
+    }
+  }, [markers, zoom, openGroup]);
+
+  useEffect(() => {
+    if (fitKey) fit.current();
+  }, [fitKey]);
+
+  useEffect(() => {
+    const p = focusId ? markers?.find((x) => x.id === focusId) : null;
+    if (p && map.current) {
+      fitted.current = true;
+      map.current.panTo(ll(p.at), { animate: true });
+    }
+    // 점이 갱신될 때마다 다시 옮기지 않는다(사람이 지도를 움직였을 수 있다)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId]);
+
   useEffect(() => {
     map.current?.invalidateSize();
   });
 
-  return <div ref={box} className="map" style={{ height }} />;
+  return <div ref={box} className={`map${tiles ? '' : ' map-plain'}`} style={{ height }} />;
+}
+
+function pinHtml(p: MapMarker) {
+  const cls = `pin pin-${p.state}${p.selected ? ' selected' : ''}${p.faded ? ' faded' : ''}`;
+  const label = p.label || p.selected ? `<span class="pin-name">${esc(p.name)}</span>` : `<span class="pin-name hover">${esc(p.name)}</span>`;
+  return `<div class="${cls}"><i></i>${label}</div>`;
 }
 
 function esc(s: string) {
