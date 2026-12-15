@@ -1,0 +1,7 @@
+metric,count,total,rate_percent,error_median,error_p90,error_unit
+distance_ranked,937,1475,63.5,,,
+nearest_correct,593,937,63.3,,,
+distance_shown,762,1475,51.7,13.1,30.0,m
+distance_only,685,1475,46.4,13.3,28.6,m
+direction_shown,77,1475,5.2,24.0,77.5,deg
+direction_error_over_90,0,77,0,,,deg

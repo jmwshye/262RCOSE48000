@@ -1,0 +1,45 @@
+# Render Blueprint: 발표·시연용 서버(NestJS)와 DB(PostgreSQL)를 한 번에 만든다.
+# Render 대시보드 → New → Blueprint → 이 저장소를 고르면 아래가 만들어진다.
+# 비밀 값(sync: false)은 만들 때 대시보드에서 직접 넣는다. 저장소에는 키를 넣지 않는다.
+services:
+  - type: web
+    name: safeloop-api
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci && npm run build
+    # 시작할 때마다 DB 변경(마이그레이션)을 먼저 적용한다.
+    startCommand: node dist/migrate.js && node dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: safeloop-db
+          property: connectionString
+      # 관리자 웹 주소(CORS). 관리자 웹을 올린 뒤 그 주소를 넣는다.
+      - key: ADMIN_WEB_ORIGIN
+        sync: false
+      # 푸시(FCM). Firebase 콘솔의 서비스 계정 키를 Render "Secret Files"에
+      # firebase-service-account.json 이름으로 올리고, 아래 값에 /etc/secrets/firebase-service-account.json 을 넣는다.
+      # 비워 두면 서버는 돌지만 푸시를 보내지 않아 동료 폰에 호출이 가지 않을 수 있다. 시연 전에 꼭 넣는다.
+      - key: FIREBASE_PROJECT_ID
+        value: safeloop-core
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        sync: false
+      # 기상청 기압. 키(KMA_AUTH_KEY)는 대시보드에서 넣는다. 12/13 Render(싱가포르)에서 호출되는 것을 확인했다.
+      - key: KMA_PRESSURE_ENABLED
+        value: "true"
+      - key: KMA_AUTH_KEY
+        sync: false
+
+databases:
+  - name: safeloop-db
+    region: singapore
+    plan: free
+    databaseName: safeloop
+    user: safeloop_app

@@ -1,0 +1,10 @@
+node_modules
+dist
+*.tsbuildinfo
+.env
+.env.*
+# 시험 DB: 데이터와 계정·비밀번호는 올리지 않는다
+.devdb/data
+.devdb/.pw
+.devdb/accounts.json
+.devdb/node_modules

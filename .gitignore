@@ -1,5 +1,6 @@
 *.iml
 .gradle
+.tmp/
 /local.properties
 /.idea/caches
 /.idea/libraries
@@ -13,3 +14,13 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+.kotlin/
+**/build/
+app/google-services.json
+
+hs_err_pid*.log
+
+# 기압 높이 시험 분석 결과
+ml/**/result/
+__pycache__/
