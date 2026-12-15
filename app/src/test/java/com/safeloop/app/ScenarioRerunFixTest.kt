@@ -80,4 +80,11 @@ class ScenarioRerunFixTest {
         // 권한·현장 문제처럼 연결과 무관한 오류는 바로 보인다.
         assertTrue(showConnectionProblem(IllegalStateException("site"), misses = 1))
     }
+
+    @Test fun otherDaySafetyRecordsAreNotTitledToday() {
+        assertEquals("오늘의 기록", timelineTitle("2026-12-10", today = "2026-12-10"))
+        // 달력에서 어제를 골라 열면 어제 기록이다. 오늘 서로 찍기를 한 것으로 착각하지 않게 날짜를 쓴다.
+        assertEquals("12월 9일의 기록", timelineTitle("2026-12-09", today = "2026-12-10"))
+        assertEquals("2025년 12월 31일의 기록", timelineTitle("2025-12-31", today = "2026-01-02"))
+    }
 }

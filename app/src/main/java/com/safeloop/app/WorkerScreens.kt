@@ -333,12 +333,19 @@ private fun riskStatusLabel(risk:WorkerRisk)=when(risk.status){"verified"->"재�
 
 @Composable fun ChoiceTabs(labels:List<String>,selected:Int,onSelect:(Int)->Unit){Row(Modifier.fillMaxWidth().background(NeutralFill,SignShape).padding(4.dp),horizontalArrangement=Arrangement.spacedBy(3.dp)){labels.forEachIndexed{i,label->Box(Modifier.weight(1f).background(tone(if(selected==i)Color.White else NeutralFill),SignShape).selectable(selected==i,role=Role.Tab){onSelect(i)}.padding(vertical=12.dp),contentAlignment=Alignment.Center){Text(label,fontSize=15.sp,fontWeight=FontWeight.Bold,color=tone(if(selected==i)Ink else Muted))}}}}
 
+// 안전 타임라인은 고른 날의 기록만 불러온다. 어제 기록을 오늘 것으로 읽지 않게 제목에 그 날짜를 쓴다.
+internal fun timelineTitle(day:String,today:String=todayKey()):String{
+ if(day==today)return "오늘의 기록"
+ val d=LocalDate.parse(day)
+ return (if(d.year!=LocalDate.parse(today).year)"${d.year}년 " else "")+"${d.monthValue}월 ${d.dayOfMonth}일의 기록"
+}
+
 @Composable fun RecordsPage(s:WorkerState,onExport:()->Unit,onSheet:(String)->Unit,onMonth:(String)->Unit={},onDay:(String)->Unit={},onMore:()->Unit={},openTimeline:Boolean=false){
  var tab by rememberSaveable(openTimeline){mutableIntStateOf(if(openTimeline)1 else 0)};var month by rememberSaveable{mutableStateOf(todayKey().take(7))};var selectedDay by rememberSaveable{mutableStateOf(todayKey())}
  LaunchedEffect(month){onMonth(month)}
  LaunchedEffect(selectedDay){onDay(selectedDay)}
  val yearMonth=YearMonth.parse(month);val entries=s.work.filter{it.day.startsWith(month)};val noWage=entries.isNotEmpty()&&entries.none{it.wageKnown}
- ScreenTitle(if(tab==0)"내 근로 기록" else "오늘의 기록")
+ ScreenTitle(if(tab==0)"내 근로 기록" else timelineTitle(selectedDay))
  ChoiceTabs(listOf("근로 기록","안전 타임라인"),tab){tab=it}
  if(tab==0){
   // 12/12 개편(DESIGN.md 14.1): 숫자 칸 두 개 대신 이달을 한 문장으로 말한다. 화면에서 가장 먼저 읽히는 것.
