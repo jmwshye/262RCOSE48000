@@ -3,7 +3,17 @@ package com.safeloop.app
 import kotlin.math.sqrt
 
 /** Estimates a fall from linear acceleration, with raw acceleration as optional evidence. */
-class MotionDetector(private val enhancedRules: Boolean = false) {
+class MotionDetector(private val enhancedRules: Boolean = false, private val rules: Rules = Rules()) {
+    /**
+     * 거르기 규칙의 기준값. 공개 데이터 재생 평가에서 값을 바꿔 보려고 따로 둔다. 앱은 기본값만 쓴다.
+     * heldFilter: 충격이 [heldMaxG]보다 약하고, 충격 전에 떨어진 흔적(0.75G 미만)이 없고, 폰이 서지도 눕지도 않은
+     * 비스듬한 자세로 끝나면 손에 든 폰을 들어 올린 것으로 보고 거른다.
+     */
+    data class Rules(
+        val heldFilter: Boolean = true,
+        val heldMaxG: Double = 3.0,
+    )
+
     companion object {
         const val WATCH_MS = 3_000L
         const val MIN_OBSERVED_MS = 2_000L
@@ -38,6 +48,16 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
         const val LYING_END_COS = 0.5 // 긴 축이 수평에서 30도 안쪽
         private const val LYING_LATE_STILL = 0.9
         private const val LYING_STILL = 0.5
+
+        // 되풀이 충격 수는 판단 근거로만 남긴다. 뛰기·걷기 오탐을 거르는 규칙으로 시험했지만 오탐 시도의 값이 0~1이라
+        // 하나도 거르지 못해 넣지 않았다(12/15, 공개 데이터 오프라인 재생).
+        private const val REPEAT_PEAK_G = 1.5
+        private const val REPEAT_FROM_MS = 500L
+
+        // 손에 든 폰 거르기(Rules.heldFilter). 끝 자세 |y|가 이 값보다 크고 UPRIGHT_COS보다 작으면 비스듬하다.
+        // 기준 3.0G는 홀수 피험자만 보고 정했고(오탐 11→7/228, 넘어짐 82/83 그대로), 짝수 피험자로 한 번 확인했다
+        // (넘어짐 116/125, 오탐 3/310 그대로). 공개 데이터 오프라인 재생 결과이며 현장 성능이 아니다.
+        private const val HELD_LOW_COS = 0.5
     }
 
     private class Window(val start: Long, initialMagnitude: Double) {
@@ -47,9 +67,15 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
         var still = 0L
         var lateObserved = 0L
         var lateStill = 0L
+        /** 시작 0.5초 뒤부터 크기가 1.5G를 아래에서 위로 넘은 횟수(되풀이 충격) */
+        var latePeaks = 0
+        private var above = true
 
         fun add(at: Long, previous: Long, magnitude: Double) {
             peak = maxOf(peak, magnitude)
+            val isAbove = magnitude >= REPEAT_PEAK_G * G
+            if (isAbove && !above && at - start >= REPEAT_FROM_MS) latePeaks++
+            above = isAbove
             if (at - start <= LOW_CANDIDATE_INTERVAL_MS) earlyPeak = maxOf(earlyPeak, magnitude)
             val dt = (at - previous).coerceAtMost(200)
             val lateDt = (at - maxOf(previous, start + LATE_START_MS)).coerceIn(0, dt)
@@ -187,10 +213,16 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
         lastImpactAt = window.start
         lastWindow = "window observed=${window.observed}ms still=${window.still}ms " +
             "peak=%.1fG detected=%b".format(java.util.Locale.ROOT, window.peak / 9.80665, reason != null) +
+            (if (enhancedRules) features(window) else "") +
             (reason?.let { " reason=$it" } ?: "")
         if (reason == null) return false
-        if (endsUpright(window)) {
-            lastWindow = lastWindow!!.replace("detected=true", "detected=false") + " skipped=upright"
+        val skip = when {
+            endsUpright(window) -> "upright"
+            rules.heldFilter && endsHeld(window) -> "held"
+            else -> null
+        }
+        if (skip != null) {
+            lastWindow = lastWindow!!.replace("detected=true", "detected=false") + " skipped=$skip"
             return false
         }
         lastDetectedPeakG = window.peak / 9.80665
@@ -208,6 +240,25 @@ class MotionDetector(private val enhancedRules: Boolean = false) {
         val after = meanRaw(window.start + UPRIGHT_FROM_MS, Long.MAX_VALUE) ?: return false
         val turn = (0..2).sumOf { before[it] * after[it] }
         return turn <= LYING_TURN_COS && kotlin.math.abs(after[1]) <= LYING_END_COS
+    }
+
+    /** 약한 충격, 떨어진 흔적 없음, 서지도 눕지도 않은 비스듬한 끝 자세. 손에 든 폰을 들어 올린 모습이다. */
+    private fun endsHeld(window: Window): Boolean {
+        if (window.peak >= rules.heldMaxG * G || hasLowAccelerationBefore(window.start)) return false
+        val after = meanRaw(window.start + UPRIGHT_FROM_MS, Long.MAX_VALUE) ?: return false
+        val y = kotlin.math.abs(after[1])
+        return y > HELD_LOW_COS && y < UPRIGHT_COS
+    }
+
+    /** 판단 근거 숫자: 회전각, 충격 전·끝 자세 |y|, 충격 전 떨어짐 흔적, 되풀이 충격 수. 좌표는 넣지 않는다. */
+    private fun features(window: Window): String {
+        val before = meanRaw(window.start - 2_500, window.start - 800)
+        val after = meanRaw(window.start + UPRIGHT_FROM_MS, Long.MAX_VALUE)
+        val turn = if (before != null && after != null) {
+            Math.toDegrees(kotlin.math.acos((0..2).sumOf { before[it] * after[it] }.coerceIn(-1.0, 1.0))).toInt().toString()
+        } else "-"
+        fun absY(v: DoubleArray?) = v?.let { "%.2f".format(java.util.Locale.ROOT, kotlin.math.abs(it[1])) } ?: "-"
+        return " turn=$turn startY=${absY(before)} endY=${absY(after)} drop=${hasLowAccelerationBefore(window.start)} latePeaks=${window.latePeaks}"
     }
 
     /** 구간 원시 가속도 평균의 단위 벡터. 표본이 모자라면 null. */

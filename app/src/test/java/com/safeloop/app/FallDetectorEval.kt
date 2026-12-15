@@ -31,7 +31,12 @@ class FallDetectorEval {
         }
 
         /** 앱이 원시 가속도만 있을 때처럼 0.8·0.2 저역 통과로 중력을 빼서 넣고, 원시 값도 함께 넣는다. 50Hz로 솎는다. */
-        fun replay(samples: List<DoubleArray>, detector: MotionDetector = MotionDetector(enhancedRules = true)): String? {
+        fun replay(samples: List<DoubleArray>, detector: MotionDetector = MotionDetector(enhancedRules = true)): String? =
+            replayDetail(samples, detector).first
+
+        /** (감지 사유 또는 null, 마지막 판단 창 설명, 선형 가속도 최댓값 G) */
+        fun replayDetail(samples: List<DoubleArray>, detector: MotionDetector): Triple<String?, String?, Double> {
+            var peak = 0.0
             var next = Double.NEGATIVE_INFINITY
             var gravity: DoubleArray? = null
             for (s in samples) {
@@ -41,12 +46,23 @@ class FallDetectorEval {
                 val g = gravity?.also { for (i in 0..2) it[i] = 0.8 * it[i] + 0.2 * v[i] } ?: v.copyOf().also { gravity = it }
                 val at = s[0].toLong() + 1_000_000
                 detector.recordRaw(at, v[0], v[1], v[2])
-                if (detector.sample(at, v[0] - g[0], v[1] - g[1], v[2] - g[2])) {
-                    return detector.lastWindow?.substringAfter("reason=", "?") ?: "?"
+                val lin = DoubleArray(3) { v[it] - g[it] }
+                peak = maxOf(peak, kotlin.math.sqrt(lin.sumOf { it * it }) / 9.80665)
+                if (detector.sample(at, lin[0], lin[1], lin[2])) {
+                    return Triple(detector.lastWindow?.substringAfter("reason=", "?") ?: "?", detector.lastWindow, peak)
                 }
             }
-            return null
+            return Triple(null, detector.lastWindow, peak)
         }
+
+        /** 비교할 규칙 묶음. 첫 줄은 12/15 기준(새 거르기 없음), 마지막 줄이 앱 기본값이다. */
+        val VARIANTS = listOf(
+            "12/15 기준" to MotionDetector.Rules(heldFilter = false),
+            "F2 손에 듦 <2.0G" to MotionDetector.Rules(heldMaxG = 2.0),
+            "F2 손에 듦 <3.0G" to MotionDetector.Rules(heldMaxG = 3.0),
+            "F2 손에 듦 <3.5G" to MotionDetector.Rules(heldMaxG = 3.5),
+            "앱 기본값" to MotionDetector.Rules(),
+        )
 
         fun pct(n: Int, d: Int) = if (d == 0) "-" else "%.1f%%".format(Locale.ROOT, 100.0 * n / d)
     }
@@ -56,8 +72,20 @@ class FallDetectorEval {
         assumeTrue("SAFELOOP_UMAFALL 폴더가 없어 건너뜀", dir != null && dir.isDirectory)
         val trials = dir!!.listFiles { f -> f.name.endsWith(".csv") }.orEmpty().sortedBy { it.name }
             .mapNotNull(::read).filter { it.phone.size > 50 }
-        val hits = trials.associateWith { replay(it.phone) }
         val out = StringBuilder("# 공개 데이터 오프라인 재생(UMAFall 주머니 폰 50Hz) — 현장 성능 아님\n\n")
+        out.appendLine("## 규칙 비교 (기준은 홀수 피험자로 정하고, 짝수는 확인에만 쓴다)\n")
+        out.appendLine("| 규칙 | 홀수 넘어짐 | 홀수 오탐 | 짝수 넘어짐 | 짝수 오탐 |\n| --- | --- | --- | --- | --- |")
+        val details = VARIANTS.map { (label, rules) ->
+            val d = trials.associateWith { replayDetail(it.phone, MotionDetector(enhancedRules = true, rules = rules)) }
+            fun cell(list: List<Trial>) = "${list.count { d[it]!!.first != null }}/${list.size}"
+            val odd = trials.filter { it.subject % 2 == 1 }; val even = trials.filter { it.subject % 2 == 0 }
+            out.appendLine("| $label | ${cell(odd.filter { it.fall })} | ${cell(odd.filter { !it.fall })} | " +
+                "${cell(even.filter { it.fall })} | ${cell(even.filter { !it.fall })} |")
+            d
+        }
+        val detail = details.last()
+        val hits = detail.mapValues { it.value.first }
+        out.appendLine("\n아래는 앱 기본값 결과다.\n")
         fun total(list: List<Trial>, label: String) {
             val f = list.filter { it.fall }; val a = list.filter { !it.fall }
             out.appendLine("$label: 넘어짐 ${f.count { hits[it] != null }}/${f.size} (${pct(f.count { hits[it] != null }, f.size)}) · " +
@@ -72,9 +100,22 @@ class FallDetectorEval {
             val reasons = list.mapNotNull { hits[it] }.groupingBy { it }.eachCount()
             out.appendLine("| ${k.first} | ${if (k.second) "넘어짐" else "일상"} | ${list.count { hits[it] != null }}/${list.size} | $reasons |")
         }
-        out.appendLine("\n## 시도별\n")
+        out.appendLine("\n## 피험자 한 명씩 뺀 결과의 범위 (${subjects.size}가지)\n")
+        val loso = subjects.map { s ->
+            val rest = trials.filter { it.subject != s }
+            val f = rest.filter { it.fall }; val a = rest.filter { !it.fall }
+            100.0 * f.count { hits[it] != null } / f.size to 100.0 * a.count { hits[it] != null } / a.size
+        }
+        out.appendLine("넘어짐 %.1f~%.1f%% · 일상 오탐 %.1f~%.1f%%".format(Locale.ROOT,
+            loso.minOf { it.first }, loso.maxOf { it.first }, loso.minOf { it.second }, loso.maxOf { it.second }))
+        out.appendLine("\n## 틀린 시도의 판단 근거 (선형 최댓값 G · 마지막 판단 창)\n\n```")
+        trials.filter { (hits[it] != null) != it.fall }.sortedBy { it.fall }.forEach {
+            out.appendLine("${it.name.substringBefore("_20")}\t${if (it.fall) "놓침" else "오탐"}\t" +
+                "%.1fG\t".format(Locale.ROOT, detail[it]!!.third) + (detail[it]!!.second ?: "-"))
+        }
+        out.appendLine("```\n\n## 시도별\n")
         trials.forEach { out.appendLine("${it.name}\t${it.fall}\t${hits[it] ?: "-"}") }
         File("build/fall-eval.md").apply { parentFile.mkdirs() }.writeText(out.toString())
-        println(out.lineSequence().take(40).joinToString("\n"))
+        println(out.lineSequence().take(60).joinToString("\n"))
     }
 }

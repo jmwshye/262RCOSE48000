@@ -83,6 +83,28 @@ class EnhancedMotionDetectorTest {
         assertTrue(window!!.contains("skipped=upright"))
     }
 
+    @Test fun phoneLiftedToASlantWithoutDropIsNotAlerted() {
+        // 손에 든 폰을 귀나 눈앞으로 들어 올린 모습: 떨어진 흔적 없이 3G보다 약하고 비스듬히(45도) 끝남.
+        val (alerts, window) = replayPosture(21.0, doubleArrayOf(0.0, 6.94, 6.94))
+        assertTrue(alerts.isEmpty())
+        assertTrue(window!!.contains("skipped=held"))
+        assertTrue(window.contains("drop=false"))
+    }
+
+    @Test fun slantedEndIsAlertedWhenImpactIsStrongOrPhoneFell() {
+        assertEquals(listOf(4_000L), replayPosture(35.0, doubleArrayOf(0.0, 6.94, 6.94)).first)
+        val detector = MotionDetector(enhancedRules = true)
+        val alerts = (0L..4_000L step 20).filter { time ->
+            when {
+                time in 900L..980L -> detector.recordRaw(time, 0.0, 0.5, 0.0) // 떨어지는 동안 거의 무중력
+                time < 1_000 -> detector.recordRaw(time, 0.0, 9.81, 0.0)
+                else -> detector.recordRaw(time, 0.0, 6.94, 6.94)
+            }
+            detector.sample(time, if (time == 1_000L) 21.0 else 0.0, 0.0, 0.0)
+        }
+        assertEquals(listOf(4_000L), alerts)
+    }
+
     @Test fun severeImpactIsAlertedEvenWhenPhoneEndsUpright() {
         val (alerts, _) = replayPosture(45.0, doubleArrayOf(0.0, 9.81, 0.0))
         assertEquals(listOf(4_000L), alerts)
