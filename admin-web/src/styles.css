@@ -613,3 +613,6 @@ td.slow { background: var(--warn-soft); color: var(--warn-ink); font-weight: 600
 .pin-list { position: absolute; left: 16px; top: -12px; display: grid; background: #fff; border: 1px solid var(--ink); }
 .pin-list button { padding: 5px 12px; border: 0; border-bottom: 1px solid var(--line-2); background: #fff; font-size: 12.5px; text-align: left; white-space: nowrap; cursor: pointer; }
 .pin-list button:hover { background: var(--line-2); }
+.tiles-faint { filter: grayscale(1); }
+.map-caption { margin: 8px 12px 12px; font-size: 12.5px; color: var(--muted); }
+.map-caption { margin: 8px 12px 12px; font-size: 12.5px; color: var(--muted); }

@@ -19,8 +19,8 @@ type Props = {
   onDraftMove?: (index: number, p: LatLng) => void;
   onZoneClick?: (id: string) => void;
   height?: number | string;
-  /** 바탕 지도 타일. false면 경계와 동 윤곽만 흰 바탕에 그린다 */
-  tiles?: boolean;
+  /** 바탕 지도 타일. false면 경계와 동 윤곽만 흰 바탕에, 'faint'면 흐린 회색으로 깐다 */
+  tiles?: boolean | 'faint';
   /** 작업자 점(실시간 위치 도면). 화면 24px 안에 모인 점은 숫자 원으로 묶는다 */
   markers?: MapMarker[];
   onMarkerClick?: (id: string) => void;
@@ -40,6 +40,7 @@ export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClic
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const people = useRef<L.LayerGroup | null>(null);
+  const tileLayer = useRef<L.TileLayer | null>(null);
   const [zoom, setZoom] = useState(0);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const fitted = useRef(false);
@@ -49,16 +50,12 @@ export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClic
 
   useEffect(() => {
     if (!box.current || map.current) return;
-    const m = L.map(box.current, { zoomControl: true, attributionControl: tiles, doubleClickZoom: false, maxZoom: 21 });
-    if (tiles) {
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
-      }).addTo(m);
-    } else {
-      // 타일 없이 도면만: 와이파이가 끊겨도 그려지고, 타일 서버에 현장 좌표를 묻지 않는다.
-      L.control.scale({ imperial: false, position: 'bottomright' }).addTo(m);
-    }
+    const m = L.map(box.current, { zoomControl: true, attributionControl: true, doubleClickZoom: false, maxZoom: 21 });
+    tileLayer.current = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors',
+    });
+    L.control.scale({ imperial: false, position: 'bottomright' }).addTo(m);
     m.setView(center ? ll(center) : [37.5665, 126.978], center ? 17 : 12);
     m.on('click', (e: L.LeafletMouseEvent) => handlers.current.onMapClick?.(toP(e.latlng)));
     // 사람이 지도를 움직이기 전까지는 크기가 바뀔 때마다 부지에 다시 맞춘다
@@ -185,6 +182,18 @@ export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClic
     if (fitKey) fit.current();
   }, [fitKey]);
 
+  // 바탕 지도. 공사 전 건물이 도면 밑에 비쳐 헷갈리므로 평소에는 흐리게(faint), 위치를 찾아 그릴 때만 또렷하게(true).
+  useEffect(() => {
+    const m = map.current, t = tileLayer.current;
+    if (!m || !t) return;
+    if (tiles === false) t.remove();
+    else {
+      if (!m.hasLayer(t)) t.addTo(m);
+      t.setOpacity(tiles === 'faint' ? 0.35 : 1);
+      t.getContainer()?.classList.toggle('tiles-faint', tiles === 'faint');
+    }
+  }, [tiles]);
+
   useEffect(() => {
     const p = focusId ? markers?.find((x) => x.id === focusId) : null;
     if (p && map.current) {
@@ -199,7 +208,7 @@ export function SiteMap({ plan, center, labels, draft, selectedZoneId, onMapClic
     map.current?.invalidateSize();
   });
 
-  return <div ref={box} className={`map${tiles ? '' : ' map-plain'}`} style={{ height }} />;
+  return <div ref={box} className={`map${tiles === true ? '' : ' map-plain'}`} style={{ height }} />;
 }
 
 function pinHtml(p: MapMarker) {
