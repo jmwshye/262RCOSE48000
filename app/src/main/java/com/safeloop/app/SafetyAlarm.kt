@@ -4,8 +4,8 @@ import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
-import android.media.Ringtone
-import android.media.RingtoneManager
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -24,7 +24,7 @@ object SafetyAlarm {
     private var ringLater: Runnable? = null
     private var blink: Runnable? = null
     private var torch: Pair<CameraManager, String>? = null
-    private var ringtone: Ringtone? = null
+    private var beeper: AudioTrack? = null
     private var vibrator: Vibrator? = null
     private val alarmSound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -89,9 +89,10 @@ object SafetyAlarm {
         handler.removeCallbacks(stopLater)
         ringLater?.let(handler::removeCallbacks)
         ringLater = null
-        runCatching { ringtone?.stop() }
+        runCatching { beeper?.stop() }
+        runCatching { beeper?.release() }
         runCatching { vibrator?.cancel() }
-        ringtone = null
+        beeper = null
         vibrator = null
         stopTorch()
         beaconOn = false
@@ -118,18 +119,49 @@ object SafetyAlarm {
         val task = object : Runnable { override fun run() {
             if (ringLater !== this) return
             ringLater = null
-            runCatching {
-                val uri = RingtoneManager.getActualDefaultRingtoneUri(app, RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                ringtone = RingtoneManager.getRingtone(app, uri)?.apply {
-                    audioAttributes = alarmSound
-                    if (Build.VERSION.SDK_INT >= 28) isLooping = true
-                    play()
-                }
-            }
+            runCatching { beeper = playBeeps() }
         } }
         ringLater = task
         handler.postDelayed(task, delayMs)
+    }
+
+    /**
+     * 위험 알림음: 같은 간격의 "삐-삐-삐-삐"를 끊김 없이 계속 울린다(1초에 4번). 중간에 쉬면 위험 신호인지 헷갈린다.
+     * 폰에 설정된 기상 알람음을 쓰지 않는다(아침에 깨는 소리라 거부감이 들 수 있다). 사이렌처럼 오르내리지 않아
+     * 조용한 곳에서 지나치게 시끄럽지 않으면서 위험 신호로 들린다. 소리 파일 없이 코드로 만들어 어느 폰에서나 같다.
+     * 알람 음량(USAGE_ALARM)을 따른다.
+     */
+    private fun playBeeps(): AudioTrack {
+        val pcm = beepPattern(BEEP_RATE)
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(alarmSound)
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(BEEP_RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(pcm.size * 2)
+            .build()
+        track.write(pcm, 0, pcm.size)
+        track.setLoopPoints(0, pcm.size, -1)
+        track.play()
+        return track
+    }
+
+    const val BEEP_RATE = 22_050
+    const val BEEP_HZ = 2_000.0
+    const val BEEP_ON_MS = 130
+    const val BEEP_OFF_MS = 120
+
+    /** 되풀이할 한 칸(삐 한 번 + 간격)의 16비트 소리. 끝을 5ms씩 부드럽게 줄여 딸깍 소리를 없앤다. 소리를 내지 않는 순수 함수라 시험할 수 있다. */
+    internal fun beepPattern(rate: Int): ShortArray {
+        val on = rate * BEEP_ON_MS / 1000
+        val off = rate * BEEP_OFF_MS / 1000
+        val fade = rate * 5 / 1000
+        val out = ShortArray(on + off)
+        for (i in 0 until on) {
+            val edge = minOf(i, on - 1 - i).coerceAtMost(fade).toDouble() / fade
+            out[i] = (kotlin.math.sin(2 * Math.PI * BEEP_HZ * i / rate) * 0.8 * edge * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
     }
 
     private fun startTorch(app: Context) = runCatching {
