@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { KIND_LABEL } from '../data/demo';
+import { DEMO_SITE_ID, KIND_LABEL } from '../data/demo';
 import { elapsed, hhmm, hhmmss, STATUS_LABEL } from '../format';
 import type { Floor, Incident, Risk, SitePlan, SiteSnapshot } from '../types';
 import { floorBoard, floorLabel, heightLabel, incidentHeight, PERIOD_LABEL, rangeLabel, type Bracket, type Cell, type Column, type Entry, type FloorFix, type Period } from '../floorBoard';
@@ -349,7 +349,7 @@ export function ZoneBoardPage({ s, plan, loadedAt, now, go }: { s: SiteSnapshot;
           </div>
 
           <Card title="부지" sub="동 위치를 확인하는 용도예요. 색 진하기로 숫자를 나타내지 않아요." className="map-card">
-            <SiteMap plan={plan} center={s.site.center} labels={labels} height={360} />
+            <SiteMap plan={plan} center={s.site.center} labels={labels} height={360} tiles={s.site.id === DEMO_SITE_ID ? false : 'faint'} />
           </Card>
         </>
       )}

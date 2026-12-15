@@ -108,8 +108,9 @@ export function SitePlanEditor({ site, saved, onSave, isDemo }: { site: Site; sa
         }
       />
       <Note tone="warn">
-        서버에 현장 경계 칸이 아직 없어서 <b>이 브라우저에만</b> 저장돼요. 서버가 받게 되면 같은 형식(테두리·동 다각형, 시계 방향)으로 보냅니다.
-        {isDemo && ' 지금은 시연 현장이에요.'}
+        {isDemo
+          ? '시연 현장이에요. 고쳐도 이 브라우저에만 남고 서버에는 보내지 않아요.'
+          : "저장하면 서버에 올라가요. 작업자 앱의 '가는 중' 화면과 실시간 위치 도면이 같은 테두리와 동을 써요."}
       </Note>
 
       <div className="grid-plan">
@@ -139,7 +140,9 @@ export function SitePlanEditor({ site, saved, onSave, isDemo }: { site: Site; sa
             onDraftMove={(i, p) => setPoints((ps) => ps.map((x, k) => (k === i ? p : x)))}
             onZoneClick={editing ? undefined : (id) => setSelected(id === selected ? null : id)}
             height={560}
+            tiles={isDemo ? false : editing ? true : 'faint'}
           />
+          {!isDemo && <p className="map-caption">바탕 지도는 위치를 찾는 참고예요. 공사 전 건물이 그대로 보일 수 있어서, 그릴 때만 진하게 보여요.</p>}
         </Card>
 
         <div className="plan-side">
