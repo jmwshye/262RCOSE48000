@@ -34,7 +34,8 @@ const MIN = 60_000;
 const DAY = 24 * 3600_000;
 /** 기상청 값이 이보다 오래되면 기준으로 쓰지 않는다 */
 const STALE_MS = 20 * MIN;
-/** 같은 사건에 이 안에서 다시 온 기압은 같은 충격을 다시 보낸 것으로 보고 처음 값을 둔다 */
+/** 같은 사건에 이 안에서 같은 값으로 다시 온 기압은 같은 충격을 다시 보낸 것으로 보고 처음 값을 둔다.
+ * 값이 다르면 2분 안이어도 다시 넘어진 새 충격이다(폰은 다시 보낼 때 저장해 둔 같은 몸체를 보낸다). */
 const RESEND_MS = 2 * MIN;
 
 type Calibration = typeof calibrations.$inferSelect;
@@ -236,13 +237,15 @@ export class WeatherService {
     const at = Date.parse(body.capturedAt);
     if (at > now + 2 * MIN || at < now - DAY) throw new BadRequestException();
     const capturedAt = new Date(Math.min(at, now));
-    // 같은 충격을 다시 보낸 것이면 처음 값을 둔다. 응답 없음 사건에 온 새 충격이면 줄을 덧붙인다.
+    // 같은 충격을 다시 보낸 것이면 처음 값을 둔다. 같은 사건에 온 새 충격이면 줄을 덧붙인다.
+    // 미래 시각은 지금으로 당겨 저장해 다시 보낸 시각이 조금 다를 수 있어, 시각은 2분 안이고 값이 같으면 다시 보낸 것으로 본다.
     const [resent] = await this.db
       .select({ at: incidentPressures.capturedAt })
       .from(incidentPressures)
       .where(
         and(
           eq(incidentPressures.incidentId, incidentId),
+          eq(incidentPressures.hpa, body.hpa),
           gt(
             incidentPressures.capturedAt,
             new Date(capturedAt.valueOf() - RESEND_MS),
@@ -582,7 +585,13 @@ export class WeatherService {
       .groupBy(incidentPressures.incidentId)
       .orderBy(sql`max(${incidentPressures.createdAt}) desc`)
       .limit(20);
-    for (const { id } of recent) await this.estimate(id);
+    // 한 사건이 실패해도 나머지는 이번 주기에 본다.
+    for (const { id } of recent)
+      try {
+        await this.estimate(id);
+      } catch {
+        this.logger.warn('높이 추정을 다음 주기로 미룹니다.');
+      }
   }
 
   // ---- 시험용 기준 기압 ----

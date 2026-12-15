@@ -4,10 +4,12 @@ import android.media.AudioAttributes
 import android.media.SoundPool
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -21,6 +23,12 @@ internal fun IncidentProximityCue(callId: String, volume: Float, fixElapsedNanos
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestVolume by rememberUpdatedState(volume)
     val latestFixElapsedNanos by rememberUpdatedState(fixElapsedNanos)
+    // 소리는 앱이 앞에 있을 때만 난다. 걸어가는 동안 화면이 꺼져 소리가 말없이 멈추지 않게 안내음이 켜진 동안 화면을 켜 둔다.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
 
     LaunchedEffect(callId, context, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {

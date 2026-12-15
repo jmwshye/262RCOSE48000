@@ -258,17 +258,17 @@ class SafetyService : Service(), SensorEventListener {
             catch (_: IOException) { }
             if (attempt == 0) delay(1000)
         }
-        val failed = synchronized(Repository.signalLock) {
+        val (failed, alarm) = synchronized(Repository.signalLock) {
             val unresolved = prefs.getString("localAlert", null) == requestId &&
                 prefs.getString("pendingSignal", null) != null && prefs.getString("localCallId", null) == null && expected.matches(repo.identity)
             // 이미 괜찮다고 답했으면 실패 화면(3-8)을 띄우지 않는다. 다시 보내기는 계속한다(답은 사건이 생기면 보낸다).
-            if (unresolved && prefs.getString("ackAlert", null) != requestId) prefs.edit().putBoolean("signalFailed", true).apply()
-            unresolved
+            val loud = alarmOnSignalFailure(requestId, prefs.getString("ackAlert", null), signalReplyOf(prefs))
+            if (unresolved && loud) prefs.edit().putBoolean("signalFailed", true).apply()
+            unresolved to loud
         }
         if (failed) {
             // 실패는 새 소식이라 울린다. 앱이 떠 있으면 앱이 연결 실패 화면(3-8)을 띄운다(signalFailed).
-            if (prefs.getString("ackAlert", null) != requestId)
-                notifySelf(null, "동료에게 알림이 가지 않았을 수 있어요. 119나 반장님께 직접 연락하세요.", requestId, shownInApp = true)
+            if (alarm) notifySelf(null, "동료에게 알림이 가지 않았을 수 있어요. 119나 반장님께 직접 연락하세요.", requestId, shownInApp = true)
             retrySignal(requestId)
         }
     }
@@ -406,6 +406,17 @@ internal fun notifySelfAlert(context: Context, site: String?, uid: String?, call
     else { runCatching { nm.cancel(103) }; notification.setSilent(true) }
     runCatching { nm.notify(103, notification.build()) }
 }
+
+/** 앱 안 15초 창에 남긴 답(okay·help_needed). 보내기 전이어도 답한 것이다. */
+internal fun signalReplyOf(prefs: SharedPreferences): String? =
+    prefs.getString("signalReply", null)?.let { runCatching { org.json.JSONObject(it).getString("response") }.getOrNull() }
+
+/**
+ * 신호를 보내지 못했을 때 크게 울리고 실패 화면(3-8)을 띄울지. 본인이 이미 괜찮다고 답했으면(알림 단추든 앱 안 15초 창이든) 울리지 않는다.
+ * 답하지 않았거나 도움을 요청했으면 동료가 모를 수 있으니 울린다. 어느 쪽이든 다시 보내기는 계속한다.
+ */
+internal fun alarmOnSignalFailure(requestId: String, ackAlert: String?, reply: String?): Boolean =
+    ackAlert != requestId && reply != "okay"
 
 /**
  * 연결이 돌아와 앞 신호가 서버에 닿았을 때 본인 알림(103)에 쓸 문구(5편). "아직 보내지 못했어요"를 남겨 두지 않는다.

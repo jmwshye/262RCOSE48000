@@ -349,6 +349,8 @@ class WorkerController(private val app:Application):AndroidViewModel(app) {
   }
   if(help)recordAfterSignal=id
   requestedRoute="signal-response"
+  // 답했으니 "괜찮으세요?" 알림은 보내기 전이어도 지운다.
+  app.getSystemService(NotificationManager::class.java).cancel(103)
   val expected=repository.identity
   if(sensorCheck?.callId!=null)viewModelScope.launch{
    try{repository.recoverSignal(id,expected)}catch(e:CancellationException){throw e}catch(_:java.io.IOException){}

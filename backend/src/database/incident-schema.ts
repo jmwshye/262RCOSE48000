@@ -34,6 +34,8 @@ export type EmergencyLocation = {
   longitude: number;
   accuracyMeters: number;
   capturedAt?: string;
+  /** 같은 사건에 다시 온 충격·도움 요청이 바꾼 위치면 그 신호 시각. 위치가 신호 30초 안에 잡혔는지 이 시각으로 본다. 앱에는 내보내지 않는다. */
+  signalAt?: string;
 };
 export type SensorSample = { offsetMs: number; accelerationG: number };
 

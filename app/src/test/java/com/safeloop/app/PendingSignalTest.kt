@@ -36,6 +36,20 @@ class PendingSignalTest {
         assertTrue("30분 동안 50번 넘게 시도: $tries", tries > 50)
     }
 
+    @Test fun failedSendDoesNotAlarmSomeoneWhoAlreadySaidOkay() {
+        // 앱 안 15초 창에서 "괜찮아요"를 누른 뒤 보내기가 실패해도 "119나 반장님께 연락하세요"로 울리지 않는다.
+        assertFalse(alarmOnSignalFailure("req-1", null, "okay"))
+        assertFalse(alarmOnSignalFailure("req-1", "req-1", null))
+        // 답하지 않았거나 도움을 요청했으면 동료가 모를 수 있으니 울린다.
+        assertTrue(alarmOnSignalFailure("req-1", null, null))
+        assertTrue(alarmOnSignalFailure("req-1", null, "help_needed"))
+        assertTrue(alarmOnSignalFailure("req-1", "req-0", null))
+        prefs.edit().putString("signalReply", """{"requestId":"r","response":"okay"}""").commit()
+        assertEquals("okay", signalReplyOf(prefs))
+        prefs.edit().remove("signalReply").commit()
+        assertNull(signalReplyOf(prefs))
+    }
+
     @Test fun recoveredSignalReplacesTheFailedNotice() {
         // 5편: 연결이 돌아와 서버가 호출을 시작했는데 알림은 "아직 동료에게 알리지 못했어요"로 남았다.
         // 돌아온 뒤에는 평소와 같은 문구를 쓴다. "서버", "앞 신호" 같은 말은 작업자에게 보이지 않는다.

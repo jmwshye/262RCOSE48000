@@ -35,6 +35,8 @@ export class KmaClient {
     { until: number; rows: MinuteReading[] }
   >();
   private stationCache?: { until: number; rows: StationInfo[] };
+  /** 기상청이 응답하지 않으면 이 시각까지 바로 실패로 본다. 한 번 실패에 16초 넘게 걸려 30초 작업이 몇 분씩 밀리지 않게 한다. */
+  private downUntil = 0;
 
   constructor(
     private readonly authKey: string,
@@ -48,6 +50,7 @@ export class KmaClient {
   private async get(path: string, params: Record<string, string>) {
     const query = new URLSearchParams({ ...params, authKey: this.authKey });
     const url = `${this.baseUrl}${path}?${query.toString()}`;
+    if (this.now() < this.downUntil) throw new Error('KMA request failed');
     let last: unknown;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -66,6 +69,7 @@ export class KmaClient {
         if (attempt < 2) await this.sleep(500 * 2 ** attempt);
       }
     }
+    this.downUntil = this.now() + 30_000;
     throw last instanceof Error && last.message.startsWith('KMA HTTP')
       ? last
       : new Error('KMA request failed');
@@ -73,7 +77,8 @@ export class KmaClient {
 
   /**
    * 한 관측소의 매분자료(from~to). 한 관측소는 하루 안으로만 조회된다. 발표가 늦으면 최근 분이 비어 올 수 있다.
-   * 지난 구간은 바뀌지 않으니 오래 두고, 지금이 들어간 구간은 50초만 둔다.
+   * 모든 분이 채워졌거나 세 시간이 지난 구간은 더 바뀌지 않으니 오래 두고, 아니면 50초만 둔다.
+   * 발표가 늦거나 빠진 분은 나중에 채워질 수 있어, 빈 답을 하루 동안 두면 그날 높이를 못 낸다.
    */
   async minutes(stn: number, from: number, to: number) {
     const tm1 = msToKst(from);
@@ -89,9 +94,13 @@ export class KmaClient {
       help: '0',
     });
     const rows = parseMinuteData(text).filter((r) => r.stn === stn);
-    const recent = this.now() - to < 30 * 60_000;
+    const end = Math.min(to, from + 24 * 3600_000 - 60_000);
+    const expected = Math.floor(end / 60_000) - Math.floor(from / 60_000) + 1;
+    const settled =
+      rows.filter((r) => r.pa !== null).length >= expected ||
+      this.now() - end > 3 * 3600_000;
     this.minuteCache.set(key, {
-      until: this.now() + (recent ? 50_000 : 24 * 3600_000),
+      until: this.now() + (settled ? 24 * 3600_000 : 50_000),
       rows,
     });
     if (this.minuteCache.size > 500)

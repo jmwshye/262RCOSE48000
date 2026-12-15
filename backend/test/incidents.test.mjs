@@ -1090,7 +1090,9 @@ test(
         ).incident;
         assert.equal(dial.dialIntents.length, 1);
         assert.equal(dial.status, 'calling');
-        await confirmAtSite(manager);
+        // 울린 사람은 위치를 보고 수락할 수 있다. 울리기만 하고 막으면 "요청 상태가 바뀌었어요"만 뜬다.
+        assert.ok((await ok(zone, path(''))).incident.location);
+        await confirmAtSite(zone);
       },
     );
     await t.test(
@@ -1832,6 +1834,102 @@ test(
         await db.query(
           'UPDATE attendances SET checked_out_at=$2 WHERE site_id=$1 AND user_id=any($3::uuid[]) AND checked_out_at is null',
           [siteId, new Date(clock), people.map(([who]) => who.id)],
+        );
+      },
+    );
+    await t.test(
+      '응답 없음 뒤 다시 넘어지면 새 위치 기준으로 100m 안 다른 동 동료도 부른다',
+      async () => {
+        const first = new Date().toISOString();
+        clock = Date.parse(first) + 1000;
+        await service.dispatchPending();
+        // 경도 129 근처에 둔다. 위도 0.0001도는 약 11m다.
+        const subject = await user('검사 F동 작업자'),
+          other = await user('검사 G동 동료');
+        const shifts = new Map();
+        for (const [who, area] of [
+          [subject, 'F동 1층'],
+          [other, 'G동 1층'],
+        ]) {
+          await db.query(
+            "insert into site_memberships(site_id,user_id,occupation,zone) values ($1,$2,'목공',$3)",
+            [siteId, who.id, area],
+          );
+          const {
+            rows: [shift],
+          } = await db.query(
+            "insert into attendances(user_id,site_id,work_date,checked_in_at,zone) values($1,$2,'2026-10-30',$3,$4) returning id",
+            [who.id, siteId, new Date(clock - 60_000), area],
+          );
+          shifts.set(who, shift.id);
+        }
+        const place = (latitude, capturedAt) => ({
+          latitude,
+          longitude: 129,
+          accuracyMeters: 5,
+          capturedAt,
+        });
+        await ok(
+          other,
+          '/attendances/' + shifts.get(other) + '/device-status',
+          'PUT',
+          {
+            state: 'carried',
+            observedAt: first,
+            location: place(37.0027, first),
+          },
+        );
+        // 동료 폰은 계속 위치를 보낸다. 서버 시계에 맞춰 최근 위치로 바꿔 둔다.
+        const fresh = () =>
+          db.query(
+            'UPDATE shift_devices SET location=$2 WHERE attendance_id=$1',
+            [shifts.get(other), place(37.0027, new Date(clock).toISOString())],
+          );
+        const signal = (latitude) => {
+          const at = new Date(clock).toISOString();
+          return ok(subject, '/incidents', 'POST', {
+            siteId,
+            requestId: randomUUID(),
+            source: 'abnormal_movement',
+            detectedAt: at,
+            location: place(latitude, at),
+          });
+        };
+        caseId = (await signal(37)).incident.id;
+        const invited = async () =>
+          (await ok(subject, path(''))).incident.recipients.map(
+            (r) => r.userId,
+          );
+        for (const wait of [15000, 30000]) {
+          clock += wait;
+          await fresh();
+          await service.processDue();
+        }
+        // 처음 넘어진 곳에서 다른 동 300m는 부르지 않는다.
+        assert.ok(!(await invited()).includes(other.id));
+        await ok(manager, path('/decline'), 'PUT', {});
+        assert.equal(
+          (await ok(subject, path(''))).incident.status,
+          'unanswered',
+        );
+        // 다시 넘어진 곳은 다른 동 동료와 11m. 처음 사건 시각이 아니라 이 충격 기준으로 위치를 본다.
+        clock += 60000;
+        await fresh();
+        assert.equal((await signal(37.0026)).incident.id, caseId);
+        for (const wait of [15000, 30000]) {
+          clock += wait;
+          await fresh();
+          await service.processDue();
+        }
+        assert.ok((await invited()).includes(other.id));
+        // 새 위치를 잰 신호 시각은 서버 안에서만 쓰고 앱에는 내보내지 않는다.
+        const seen = (await ok(other, path(''))).incident.location;
+        assert.equal(seen.latitude, 37.0026);
+        assert.equal(seen.signalAt, undefined);
+        await confirmAtSite(other);
+        await db.query(
+          'UPDATE attendances SET checked_out_at=$2 WHERE site_id=$1 AND user_id=any($3::uuid[]) AND checked_out_at is null',
+          [siteId, new Date(clock), [subject.id, other.id]],
         );
       },
     );

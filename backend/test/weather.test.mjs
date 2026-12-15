@@ -23,6 +23,7 @@ import {
   qualityFilter,
   trendHpaPerMin,
 } from '../dist/weather/kma-format.js';
+import { KmaClient } from '../dist/weather/kma.client.js';
 
 const MIN = 60_000;
 
@@ -72,6 +73,63 @@ const STATION_HEADER = [
 // 실제 응답처럼 고정폭으로 맞춘 가상 지점 줄
 const stationRow = (stn, lon, lat, ht, name) =>
   `${String(stn).padStart(5)}  ${lon.toFixed(8)}   ${lat.toFixed(8)} 41211110 ${ht.toFixed(2).padStart(11)}     10.00 4111 109 ${name.padEnd(20)} ----                 11B10101 1111017800  101 가상시 가상동`;
+
+test('기상청: 빈 분이 있는 지난 구간은 짧게만 두고, 응답이 없으면 30초 동안 바로 실패로 본다', async () => {
+  let now = Date.parse('2026-12-08T05:00:00Z');
+  const from = Date.parse('2026-12-08T03:00:00Z');
+  const line = (at, pa) =>
+    `${msToKst(at)},401,270.1,2.1,280.0,4.0,265.0,3.2,4.5,-99.9,0.0,0.0,0.0,0.5,40.0,${pa},1015.2,-8.1,=`;
+  let filled = false;
+  let down = false;
+  let calls = 0;
+  const fetcher = async () => {
+    calls++;
+    if (down) throw new Error('timeout');
+    // 처음에는 가운데 분(03:01)이 아직 비어 있고, 나중에 채워진다.
+    const body = [
+      line(from, 1011.3),
+      line(from + MIN, filled ? 1011.2 : -99.9),
+      line(from + 2 * MIN, 1011.1),
+    ].join('\n');
+    return new Response(body, { headers: { 'content-type': 'text/plain' } });
+  };
+  const client = new KmaClient(
+    'fake',
+    'http://kma.test',
+    fetcher,
+    () => now,
+    async () => {},
+  );
+  const first = await client.minutes(401, from, from + 2 * MIN);
+  assert.equal(first[1].pa, null);
+  // 두 시간 전 구간이라도 빈 분이 있으면 하루 동안 두지 않는다. 1분 뒤 다시 물으면 채워진 값을 받는다.
+  filled = true;
+  now += MIN;
+  assert.equal((await client.minutes(401, from, from + 2 * MIN))[1].pa, 1011.2);
+  // 다 채워진 구간은 오래 둔다.
+  now += MIN;
+  const before = calls;
+  await client.minutes(401, from, from + 2 * MIN);
+  assert.equal(calls, before);
+  // 기상청이 응답하지 않으면 한 번은 세 번까지 시도하고, 그 뒤 30초는 묻지 않고 바로 실패로 본다.
+  down = true;
+  await assert.rejects(
+    client.minutes(401, from + 3 * MIN, from + 4 * MIN),
+    /KMA request failed/,
+  );
+  const tried = calls;
+  await assert.rejects(
+    client.minutes(401, from + 5 * MIN, from + 6 * MIN),
+    /KMA request failed/,
+  );
+  assert.equal(calls, tried);
+  down = false;
+  now += 30_001;
+  assert.equal(
+    (await client.minutes(401, from + 5 * MIN, from + 6 * MIN)).length,
+    3,
+  );
+});
 
 test('지점정보는 두 줄 머리를 붙여 읽고 가까운 순서로 고른다', () => {
   const text = [
@@ -505,21 +563,21 @@ test(
     assert.equal(first.height.reference.stn, 901);
     assert.ok(first.height.fromM < 30 && first.height.toM > 30);
     assert.ok(['ok', 'low_accuracy'].includes(first.height.status));
-    // 다시 보내도 처음 값 유지
+    // 같은 값을 다시 보내면(미래 시각을 당겨 저장해 시각이 조금 달라도) 한 줄만 둔다
     await ok(worker, `/incidents/${incidentId}/pressure`, 'PUT', {
-      hpa: 990,
+      hpa: 1005.4,
       samples: 12,
       spreadHpa: 0.05,
       capturedAt: new Date(now).toISOString(),
     });
-    assert.equal(
+    assert.deepEqual(
       (
         await db.query(
           'select hpa from incident_pressures where incident_id=$1',
           [incidentId],
         )
-      ).rows[0].hpa,
-      1005.4,
+      ).rows.map((r) => r.hpa),
+      [1005.4],
     );
 
     // 볼 수 있는 사람: 당사자·반장. 다른 사람은 404
@@ -627,6 +685,23 @@ test(
         )
       ).rows.map((r) => r.hpa),
       [1008, 1005.4],
+    );
+    // 2분 안에 다시 넘어져도 값이 다르면 새 충격이다. 높이는 새 값으로 바뀐다.
+    const again = await ok(worker, `/incidents/${repeatId}/pressure`, 'PUT', {
+      hpa: 1008,
+      samples: 12,
+      spreadHpa: 0.05,
+      capturedAt: new Date(now - 30_000).toISOString(),
+    });
+    assert.ok(again.height.centerM < 20, JSON.stringify(again.height));
+    assert.equal(
+      (
+        await db.query(
+          'select count(*)::int n from incident_pressures where incident_id=$1',
+          [repeatId],
+        )
+      ).rows[0].n,
+      3,
     );
 
     // 현장 좌표가 없으면 관측소를 고를 수 없다. 기다려도 바뀌지 않으니 발표 대기가 아니라 기준 없음으로 둔다.

@@ -67,6 +67,8 @@ internal data class LocalSensorCheck(
 
 private fun secondsUntil(deadline:Long,now:Long)=((deadline-now+999)/1000).coerceAtLeast(0)
 
+/** 이 호출에 반장으로 불린 사람인지. 반장님이 직접 갔을 때 "반장에게 연락·알림" 말을 빼는 데 쓴다. */
+internal fun WorkerCall.foremanIs(uid:String)=recipients.any{it.role=="foreman"&&it.id==uid}
 data class WorkerCall(
  val id:String,val subject:String="preview-self",val subjectName:String="김민수",val zone:String="101동 1층 · 설비 작업",
  val stage:String="self",val status:String="pending",val deadline:Long=System.currentTimeMillis()+15000,
