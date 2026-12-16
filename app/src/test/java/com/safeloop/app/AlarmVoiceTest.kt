@@ -22,6 +22,22 @@ class AlarmVoiceTest {
         assertEquals(0L, SafetyAlarm.voiceWait(voice = false, speechOn = true, unavailable = false))
     }
 
+    @Test fun alarmBeepsSteadilyWithoutPauses() {
+        // 폰의 기상 알람음 대신 같은 간격의 삐-삐-삐-삐를 계속 울린다. 소리는 내지 않고 되풀이할 한 칸의 파형만 본다.
+        val rate = SafetyAlarm.BEEP_RATE
+        val pcm = SafetyAlarm.beepPattern(rate)
+        val on = rate * SafetyAlarm.BEEP_ON_MS / 1000
+        val off = rate * SafetyAlarm.BEEP_OFF_MS / 1000
+        assertEquals("한 칸 = 삐 한 번 + 간격, 긴 쉼 없음", on + off, pcm.size)
+        fun loud(from: Int, to: Int) = (from until to).maxOf { kotlin.math.abs(pcm[it].toInt()) }
+        assertTrue("삐 소리가 난다", loud(0, on) > 20_000)
+        assertEquals("간격은 조용하다", 0, loud(on, on + off))
+        // 1초에 4번(250ms마다) 울린다.
+        assertEquals(250, SafetyAlarm.BEEP_ON_MS + SafetyAlarm.BEEP_OFF_MS)
+        // 끝을 부드럽게 줄여 딸깍 소리가 나지 않는다.
+        assertEquals(0, pcm[0].toInt())
+    }
+
     @Test fun silencedVoiceLetsAlarmRingAtOnce() {
         SafetySpeech.setEnabled(context, false)
         var done = false
