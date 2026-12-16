@@ -79,7 +79,6 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
 .source-checks { margin-left: auto; background: var(--warn); color: var(--warn-ink); border-radius: 2px; padding: 1px 8px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
-.demo-strip { background: var(--warn); color: var(--warn-ink); text-align: center; font-size: 12.5px; font-weight: 600; padding: 5px 12px; }
 .call-strip {
   display: flex; align-items: center; gap: 10px; width: 100%; border: 0; text-align: left;
   background: var(--danger); color: #fff; padding: 10px 32px; font-size: 14px;
