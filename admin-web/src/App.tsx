@@ -212,7 +212,6 @@ function Workspace({ source, setSource, signOut }: { source: Source; setSource: 
       </aside>
 
       <div className="main">
-        {source.kind === 'demo' && <div className="demo-strip">시연 데이터 · 지어낸 현장과 이름입니다 · 알림을 보내지 않아요</div>}
         {active.length > 0 && route.page !== 'dashboard' && (
           <button className="call-strip" onClick={() => go(active.length === 1 ? { page: 'call', id: active[0].id } : { page: 'calls' })}>
             <span className="pulse" />

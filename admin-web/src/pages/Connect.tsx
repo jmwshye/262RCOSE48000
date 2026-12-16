@@ -97,7 +97,7 @@ export function Connect({ source, onChange, onSignOut }: { source: Source; onCha
           )}
         </Card>
         <Card title="시연 데이터" sub="지어낸 현장·이름·시간. 다른 사람에게 알림을 보내지 않아요.">
-          <p className="muted">소개하거나 연습할 때만 씁니다. 쓰는 동안 화면 위에 시연 데이터라고 늘 표시돼요. 시연 숫자는 현장 성능이 아니에요.</p>
+          <p className="muted">소개하거나 연습할 때만 씁니다. 쓰는 동안 왼쪽 메뉴 아래에 시연 데이터라고 늘 표시돼요. 시연 숫자는 현장 성능이 아니에요.</p>
           {source.kind === 'demo' ? (
             <button className="btn-ghost full" onClick={onSignOut}>
               시연 끝내기
